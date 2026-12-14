@@ -1503,6 +1503,10 @@ class SingularityController:
         st = self._sessions.setdefault(sid, {})
         st["last_active_at"] = ts
         st["last_active_reason"] = reason
+        # 机器人刚完成回复时清零上一轮评估节流冷却，避免群友 1~5 秒内自然接话被旧冷却误吞；
+        # 下一条消息进评估后会立即重新计入正常防干烧节流
+        if reason in ("bot_reply", "reply"):
+            st["last_decision_eval_at"] = 0.0
 
     def mark_decision_evaluated(
         self,
