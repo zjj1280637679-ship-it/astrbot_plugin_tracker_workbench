@@ -325,7 +325,7 @@ class TrackerWorkbenchTool(FunctionTool[Any]):
     "astrbot_plugin_tracker_workbench",
     "zjj1280637679-ship-it",
     "事件追踪 DAG 工作流引擎与本地可视化工作台（每会话严格隔离 + 官方 FunctionTool 统一批量对象 + 精简唤醒）",
-    "2.0.0",
+    "1.2.1",
     "https://github.com/zjj1280637679-ship-it/astrbot_plugin_tracker_workbench",
 )
 class TrackerWorkbenchPlugin(Star):

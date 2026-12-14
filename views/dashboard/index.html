@@ -52,7 +52,12 @@
     const BASE = (() => {
       try {
         const u = new URL(RAW_BASE);
-        const curHost = (window.location.hostname || "").toLowerCase();
+        let curHost = "127.0.0.1";
+        try {
+          curHost = (window.location.hostname || "127.0.0.1").toLowerCase();
+        } catch (_) {
+          curHost = "127.0.0.1";
+        }
         if (curHost === "localhost" || curHost === "127.0.0.1") {
           u.hostname = curHost;
         }

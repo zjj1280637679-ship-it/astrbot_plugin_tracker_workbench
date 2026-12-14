@@ -177,7 +177,12 @@ class TestTrackerWebWorkbenchSecurity(AioHTTPTestCase):
             headers={"Host": "127.0.0.1:8120"},
             allow_redirects=False,
         )
-        self.assertEqual(r_enter.status, 302)
+        self.assertEqual(r_enter.status, 200)
+        self.assertEqual(r_enter.headers.get("Cache-Control"), "no-store")
+        self.assertEqual(r_enter.headers.get("Referrer-Policy"), "no-referrer")
+        body = await r_enter.text()
+        self.assertIn("window.__WB_SESSION__", body)
+        self.assertIn(self.wb._session_id, body)
         sc = r_enter.headers.get("Set-Cookie", "")
         self.assertIn("_wb_sid=", sc)
         self.assertIn("HttpOnly", sc)
@@ -191,12 +196,104 @@ class TestTrackerWebWorkbenchSecurity(AioHTTPTestCase):
         )
         self.assertEqual(r_rep.status, 401)
 
-        # Authenticated session reads /api/status
+        # Authenticated session reads /api/status via cookie (non-null origin)
         r_ok = await self.client.get("/api/status", headers={"Host": "127.0.0.1:8120"})
         self.assertEqual(r_ok.status, 200)
 
         h_after = hashlib.sha256(cfg_js.read_bytes()).hexdigest() if cfg_js.exists() else None
         self.assertEqual(h_before, h_after)
+
+    async def test_08_sandbox_origin_null_e2e_and_malicious_origin_blocked(self) -> None:
+        # 1) Preflight with Origin: null declaring auth header -> 204 + ACAO: null (no ACAC / PNA)
+        r_pre_ok = await self.client.options(
+            "/api/session_ticket",
+            headers={
+                "Host": "127.0.0.1:8120",
+                "Origin": "null",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "X-Tracker-Ctrl-Token",
+            },
+        )
+        self.assertEqual(r_pre_ok.status, 204)
+        self.assertEqual(r_pre_ok.headers.get("Access-Control-Allow-Origin"), "null")
+        self.assertEqual(r_pre_ok.headers.get("Vary"), "Origin")
+        self.assertNotIn("Access-Control-Allow-Credentials", r_pre_ok.headers)
+        self.assertNotIn("Access-Control-Allow-Private-Network", r_pre_ok.headers)
+
+        # 2) Preflight with Origin: null WITHOUT auth header -> 403
+        r_pre_bad = await self.client.options(
+            "/api/status",
+            headers={
+                "Host": "127.0.0.1:8120",
+                "Origin": "null",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "Content-Type",
+            },
+        )
+        self.assertEqual(r_pre_bad.status, 403)
+
+        # 3) Origin: null without token on /api/session_ticket -> 403
+        r_tkt_bad = await self.client.post(
+            "/api/session_ticket",
+            headers={"Host": "127.0.0.1:8120", "Origin": "null"},
+        )
+        self.assertEqual(r_tkt_bad.status, 403)
+
+        # 4) Origin: null + valid ctrl token -> 200 + ticket
+        r_tkt = await self.client.post(
+            "/api/session_ticket",
+            headers={
+                "Host": "127.0.0.1:8120",
+                "Origin": "null",
+                "X-Tracker-Ctrl-Token": self.wb._ctrl_token,
+            },
+        )
+        self.assertEqual(r_tkt.status, 200)
+        self.assertEqual(r_tkt.headers.get("Access-Control-Allow-Origin"), "null")
+        self.assertNotIn("Access-Control-Allow-Credentials", r_tkt.headers)
+        tkt = (await r_tkt.json())["ticket"]
+
+        # 5) /enter?ticket=... returns 200 HTML with injected __WB_SESSION__
+        r_enter = await self.client.get(
+            f"/enter?ticket={tkt}",
+            headers={"Host": "127.0.0.1:8120"},
+        )
+        self.assertEqual(r_enter.status, 200)
+        html = await r_enter.text()
+        self.assertIn(self.wb._session_id, html)
+
+        # 6) Origin: null with cookie only (no X-Tracker-Session header) -> 403
+        r_cookie_only_null = await self.client.get(
+            "/api/status",
+            headers={"Host": "127.0.0.1:8120", "Origin": "null"},
+        )
+        self.assertEqual(r_cookie_only_null.status, 403)
+
+        # 7) Origin: null + X-Tracker-Session -> 200 on /api/status, /api/subagents, /api/singularity
+        for ep in ("/api/status", "/api/subagents", "/api/singularity"):
+            r_ep = await self.client.get(
+                ep,
+                headers={
+                    "Host": "127.0.0.1:8120",
+                    "Origin": "null",
+                    "X-Tracker-Session": self.wb._session_id,
+                },
+            )
+            self.assertEqual(r_ep.status, 200, f"Expected 200 for {ep}")
+            self.assertEqual(r_ep.headers.get("Access-Control-Allow-Origin"), "null")
+            self.assertNotIn("Access-Control-Allow-Credentials", r_ep.headers)
+
+        # 8) Malicious external Origin -> 403 even WITH valid auth headers
+        r_evil = await self.client.get(
+            "/api/status",
+            headers={
+                "Host": "127.0.0.1:8120",
+                "Origin": "https://evil.example",
+                "X-Tracker-Ctrl-Token": self.wb._ctrl_token,
+                "X-Tracker-Session": self.wb._session_id,
+            },
+        )
+        self.assertEqual(r_evil.status, 403)
 
 
 if __name__ == "__main__":

@@ -10,8 +10,8 @@
 ## 3. 接口与安全契约
 - **`:8120` 鉴权与防跨站**：
   - 严格 `Host` 白名单（`127.0.0.1`/`localhost`/`::1` + 端口，支持 IPv6 `[::1]:8120`）防 DNS Rebinding；
-  - 严格 `Origin` 白名单（仅 loopback + `tauri.localhost`，禁用 `Origin: null`、禁用前缀 `startswith` 匹配、全局移除 `Access-Control-Allow-Private-Network: true`）；
-  - `POST /api/session_ticket`（需 `X-Tracker-Ctrl-Token`，签发 30s 单次票据）→ `GET /enter?ticket=...`（消费即焚，种 `HttpOnly; SameSite=Lax; Path=/` `_wb_sid` Cookie 并 302 至 `/`）；所有 `/api/*`（含新增 `GET /api/subagents`）未持有效 Cookie 或 Token 一律 `401`。
+  - 严格 `Origin` 白名单（loopback + `tauri.localhost`）叠加**有条件 `Origin: null` 沙箱通道**（适配 AstrBot v4.30.4 无 `allow-same-origin` 侧栏 iframe）：`OPTIONS` 预检仅在声明 `X-Tracker-Ctrl-Token`/`X-Tracker-Session` 时返回 `ACAO: null` + `Vary: Origin`（严禁返回 `ACAC: true` 或 `PNA`）；实际 `Origin: null` 请求绝不放行无凭证或仅 Cookie 请求，必须恒定时间校验 `X-Tracker-Ctrl-Token` 或 `X-Tracker-Session`，否则一律 `403`；外部恶意 `Origin` 即使带 Header 仍一律 `403`；
+  - `POST /api/session_ticket`（需 `X-Tracker-Ctrl-Token`，签发 30s 单次票据）→ `GET /enter?ticket=...`（消费即焚，种 `HttpOnly; SameSite=Lax; Path=/` `_wb_sid` Cookie 兼容独立新标签页，并直接返回 `HTTP 200` `workbench_ui.html` + `Cache-Control: no-store` + `Referrer-Policy: no-referrer` + 纯内存 `window.__WB_SESSION__` 注入）；所有 `/api/*`（含 `GET /api/subagents`）支持 `X-Tracker-Session` Header（无 Cookie 沙箱）或 `_wb_sid` Cookie（非 `Origin: null` 同源场景），未认证一律 `401`/`403`。
 - **子代理节点（`type: "subagent"`，v1.2.0）安全与隔离契约**：
   - `GET /api/subagents` 仅返回脱敏摘要（`config_id`/`name`/`description`/`enabled`/`runtime`/`provider_id`/`tool_count`），绝不暴露 `system_prompt` 或密钥；
   - 纯内存隔离执行：通过 `AgentConfigStore` 只读解析目标子代理的 `provider_id`/`persona_id`/`tools`，直接调用 `context.tool_loop_agent(...)`（绝不调 `SubAgentService.spawn()`），0 触碰 `session_lock_manager`、0 写 `data_v4.db`、0 抢主代理并发槽位、0 投递二次主会话唤醒；
@@ -27,7 +27,7 @@
 ## 5. ADR：打补丁 vs 改机制
 - **沙箱超时 → 选轻机制（AST 协作插桩 + `_SafeRe`）**：避免 Windows `spawn` 200-500ms 延迟与 `ReadOnlyWindowView` 不可 pickle 债务；可逆退路：未来可无痛切常驻 Worker Pool。
 - **Trace 膨胀 → 选轻机制（JSONL 原子轮转 + 尾读）**：保留 JSONL 人类可读/流式契约，规避 SQLite 迁移债。
-- **Web 鉴权 → 选单次票据→HttpOnly Cookie**：复刻 Wave 0 已验证模式，侧栏与新窗口双场景零手输免密。
+- **Web 鉴权与无 Cookie 沙箱兼容（v1.2.1 ADR）→ 选「有条件 `Origin: null` + 单次票据直出内存 `X-Tracker-Session`」而非放开宽泛 CORS**：AstrBot v4.30.4 侧栏 `<iframe sandbox="allow-scripts allow-forms allow-downloads">` 不含 `allow-same-origin`，导致侧栏内请求必带 `Origin: null` 且嵌套 iframe 无 Cookie Jar；通过「预检要求显式认证头 + 实际 `Origin: null` 强制恒定时间 Token/Session Header 鉴权 + `/enter` 直接 200 注入纯内存 `window.__WB_SESSION__`（不落 URL/`localStorage`，`no-store`）」在零降级防跨站与防 DNS Rebinding 基线的前提下 100% 兼容沙箱侧栏与独立新窗口双场景。
 - **子代理节点执行引擎 → 选 `context.tool_loop_agent` 纯内存隔离而非 `SubAgentService.spawn()`（轻机制）**：实读 AstrBot Core 证实 `SubAgentService.spawn()` 会强依赖活跃主会话、向 `data_v4.db` 写永久子会话行、争抢主代理 `_slots` 并投递二次 `AgentWakeupEvent` 引发 `ConversationConflictError`；直接复用 `context.tool_loop_agent` + `AgentConfigStore` 只读解析彻底规避 4 重副作用，且 100% 向后兼容既有 `workflows.yaml`。
 
 ## 6. SLO 与测试隔离

@@ -564,8 +564,17 @@ function toast(msg, isErr=false) {
   window._tTimer = setTimeout(() => el.style.display = 'none', 3200);
 }
 
+function _wbAuthHeaders(extra = {}) {
+  const h = { ...extra };
+  if (window.__WB_SESSION__) {
+    h['X-Tracker-Session'] = window.__WB_SESSION__;
+  }
+  return h;
+}
+
 async function api(path, opts={}) {
-  const r = await fetch(path, { headers: {'Content-Type': 'application/json'}, ...opts });
+  const headers = _wbAuthHeaders({ 'Content-Type': 'application/json', ...(opts.headers || {}) });
+  const r = await fetch(path, { ...opts, headers });
   const data = await r.json();
   if (!r.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + r.status));
   return data;
@@ -1410,7 +1419,7 @@ function esc(s) { return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<
 
 async function loadSingularity() {
   try {
-    const r = await fetch('/api/singularity');
+    const r = await fetch('/api/singularity', { headers: _wbAuthHeaders() });
     const d = await r.json();
     if (!d.ok) return;
     const cfg = d.config || {};
@@ -1493,7 +1502,7 @@ async function saveSingularityConfig() {
     active_comprehension_threshold: parseFloat(document.getElementById('singAC').value),
   };
   const r = await fetch('/api/singularity/config', {
-    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    method: 'POST', headers: _wbAuthHeaders({'Content-Type':'application/json'}), body: JSON.stringify(payload)
   });
   const d = await r.json();
   if (d.ok) { showToast('异常值坐标系与活性参数已保存并生效'); loadSingularity(); }

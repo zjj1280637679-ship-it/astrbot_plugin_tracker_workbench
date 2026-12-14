@@ -75,12 +75,36 @@ class TrackerWebWorkbench:
         host = (parsed.hostname or "").lower()
         return host in ("127.0.0.1", "localhost", "::1", "tauri.localhost")
 
-    def _has_valid_auth(self, request: web.Request) -> bool:
+    def _has_valid_ctrl_token(self, request: web.Request) -> bool:
         tok = (request.headers.get("X-Tracker-Ctrl-Token") or "").strip()
-        if tok and hmac.compare_digest(tok, self._ctrl_token):
-            return True
+        return bool(tok and hmac.compare_digest(tok, self._ctrl_token))
+
+    def _has_valid_session_header(self, request: web.Request) -> bool:
+        sid = (request.headers.get("X-Tracker-Session") or "").strip()
+        return bool(sid and hmac.compare_digest(sid, self._session_id))
+
+    def _has_valid_cookie(self, request: web.Request) -> bool:
         sid = (request.cookies.get("_wb_sid") or "").strip()
         return bool(sid and hmac.compare_digest(sid, self._session_id))
+
+    def _has_valid_auth(self, request: web.Request, *, allow_cookie: bool = True) -> bool:
+        if self._has_valid_ctrl_token(request) or self._has_valid_session_header(request):
+            return True
+        if allow_cookie and self._has_valid_cookie(request):
+            return True
+        return False
+
+    def _render_ui_html(self, *, inject_session: bool = False) -> str:
+        html = UI_HTML_PATH.read_text(encoding="utf-8")
+        if inject_session:
+            token_script = (
+                f"<script>window.__WB_SESSION__ = {json.dumps(self._session_id)};</script>"
+            )
+            if "<head>" in html:
+                html = html.replace("<head>", f"<head>\n{token_script}", 1)
+            else:
+                html = token_script + "\n" + html
+        return html
 
     def _mint_ticket(self) -> str:
         now = time.monotonic()
@@ -98,39 +122,78 @@ class TrackerWebWorkbench:
             if not self._is_allowed_host(request.headers.get("Host", "") or request.host):
                 return web.json_response({"ok": False, "error": "Forbidden host"}, status=403)
 
-            # 2. Strict loopback/Tauri Origin whitelist (blocks Origin: null and prefix spoofing, removes PNA)
+            # 2. Strict loopback/Tauri Origin whitelist + conditional Origin: null for sandboxed plugin iframe
             origin = request.headers.get("Origin", "").strip()
-            if origin and not self._is_allowed_origin(origin):
+            is_null_origin = origin.lower() == "null"
+            if origin and not is_null_origin and not self._is_allowed_origin(origin):
                 return web.json_response({"ok": False, "error": "Cross-origin request blocked"}, status=403)
 
             cors_headers: dict[str, str] = {"Vary": "Origin"}
-            if origin:
-                req_hdrs = (
-                    request.headers.get("Access-Control-Request-Headers")
-                    or "X-Tracker-Ctrl-Token, Content-Type, Accept"
-                )
+            if request.method == "OPTIONS":
+                if is_null_origin:
+                    req_hdr_tokens = {
+                        h.strip().lower()
+                        for h in (request.headers.get("Access-Control-Request-Headers") or "").split(",")
+                        if h.strip()
+                    }
+                    if not (req_hdr_tokens & {"x-tracker-ctrl-token", "x-tracker-session"}):
+                        return web.json_response(
+                            {"ok": False, "error": "Cross-origin request blocked"},
+                            status=403,
+                        )
+                    cors_headers.update(
+                        {
+                            "Access-Control-Allow-Origin": "null",
+                            "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+                            "Access-Control-Allow-Headers": "Content-Type, X-Tracker-Ctrl-Token, X-Tracker-Session",
+                        }
+                    )
+                    return web.Response(status=204, headers=cors_headers)
+
+                if origin:
+                    req_hdrs = (
+                        request.headers.get("Access-Control-Request-Headers")
+                        or "X-Tracker-Ctrl-Token, X-Tracker-Session, Content-Type, Accept"
+                    )
+                    cors_headers.update(
+                        {
+                            "Access-Control-Allow-Origin": origin,
+                            "Access-Control-Allow-Credentials": "true",
+                            "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+                            "Access-Control-Allow-Headers": req_hdrs,
+                        }
+                    )
+                return web.Response(status=204, headers=cors_headers)
+
+            # 3. Route authentication (Origin: null NEVER allows unauthenticated or cookie-only requests)
+            if request.path == "/enter":
+                pass
+            elif request.path == "/api/session_ticket":
+                if not self._has_valid_ctrl_token(request):
+                    status = 403 if is_null_origin else 401
+                    err_msg = "Cross-origin request blocked" if is_null_origin else "Unauthorized"
+                    return web.json_response({"ok": False, "error": err_msg}, status=status)
+            else:
+                if is_null_origin:
+                    if not self._has_valid_auth(request, allow_cookie=False):
+                        return web.json_response(
+                            {"ok": False, "error": "Cross-origin request blocked"},
+                            status=403,
+                        )
+                elif not self._has_valid_auth(request, allow_cookie=True):
+                    return web.json_response({"ok": False, "error": "Unauthorized"}, status=401)
+
+            if is_null_origin:
+                cors_headers["Access-Control-Allow-Origin"] = "null"
+            elif origin:
                 cors_headers.update(
                     {
                         "Access-Control-Allow-Origin": origin,
                         "Access-Control-Allow-Credentials": "true",
                         "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-                        "Access-Control-Allow-Headers": req_hdrs,
+                        "Access-Control-Allow-Headers": "Content-Type, X-Tracker-Ctrl-Token, X-Tracker-Session",
                     }
                 )
-
-            if request.method == "OPTIONS":
-                return web.Response(status=204, headers=cors_headers)
-
-            # 3. Route authentication
-            if request.path == "/enter":
-                pass
-            elif request.path == "/api/session_ticket":
-                tok = (request.headers.get("X-Tracker-Ctrl-Token") or "").strip()
-                if not (tok and hmac.compare_digest(tok, self._ctrl_token)):
-                    return web.json_response({"ok": False, "error": "Unauthorized"}, status=401, headers=cors_headers)
-            else:
-                if not self._has_valid_auth(request):
-                    return web.json_response({"ok": False, "error": "Unauthorized"}, status=401, headers=cors_headers)
 
             resp = await handler(request)
             if not resp.prepared:
@@ -169,7 +232,18 @@ class TrackerWebWorkbench:
         exp = self._tickets.pop(ticket, None)
         if exp is None or exp <= now:
             return web.json_response({"ok": False, "error": "Invalid or expired ticket"}, status=401)
-        resp = web.HTTPFound(location="/")
+        if not UI_HTML_PATH.exists():
+            return web.Response(text="workbench_ui.html not found", status=500)
+        resp = web.Response(
+            text=self._render_ui_html(inject_session=True),
+            status=200,
+            content_type="text/html",
+            charset="utf-8",
+            headers={
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+            },
+        )
         resp.set_cookie(
             "_wb_sid",
             self._session_id,
