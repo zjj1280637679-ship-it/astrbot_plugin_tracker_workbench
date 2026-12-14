@@ -1,53 +1,99 @@
-# astrbot_plugin_tracker_workbench
+<div align="center">
 
-<p align="center">
-  <img src="./logo.png" width="160" alt="astrbot_plugin_tracker_workbench logo" />
-</p>
+<img src="https://raw.githubusercontent.com/zjj1280637679-ship-it/astrbot_plugin_tracker_workbench/main/logo.png" width="116" height="116" alt="读空气工作台 Logo" />
 
-**统一事件追踪 DAG 工作流引擎、二维「感知 × 理解」异常值唤醒坐标系与可视化 Web 工作台**（适用于 AstrBot `>=4.29.4`）。
+# 🧭 读空气工作台 (`astrbot_plugin_tracker_workbench`)
 
----
+**让机器人真正学会「读空气」：二维感知×理解异常值唤醒坐标系 + 可编程 DAG 事件追踪引擎 + 侧栏可视化工作台**
 
-## 核心特性
+[![Version](https://img.shields.io/badge/version-v1.1.0-3b82f6?style=flat-square)](https://github.com/zjj1280637679-ship-it/astrbot_plugin_tracker_workbench)
+[![AstrBot](https://img.shields.io/badge/AstrBot-%3E%3D4.29.4-10b981?style=flat-square)](https://github.com/AstrBotDevs/AstrBot)
+[![LLM Tools](https://img.shields.io/badge/LLM%20Tools-1%20单槽位统一编排-8b5cf6?style=flat-square)](#主-ai-单工具极简槽位)
+[![Security](https://img.shields.io/badge/Workbench-127.0.0.1%20%2B%20Token-f59e0b?style=flat-square)](#安全设计与架构边界)
+[![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)](LICENSE)
 
-### 1. 二维「感知 × 理解」异常值唤醒坐标系
-解决活跃大群中传统关键词/随机概率唤醒“要么太死板、要么狂刷屏烧 Token”的痛点：
-- **X 轴 · 感知异常值（确定性 0 成本）**：基于词表命中、疑问求助、多媒体/链接、第二人称指代、净文本密度（自动剥离原始 `[CQ:...]` 码）与群聊脉冲实时计算；
-- **Y 轴 · 理解异常值（轻量决策模型）**：过 X 轴初筛后，按需调用 AstrBot 原生决策模型供应商（推荐搭配 [astrbot_plugin_gemini_decision](https://github.com/zjj1280637679-ship-it/astrbot_plugin_gemini_decision)）结合多轮群聊窗口打分；
-- **活性 / 惰性动态曲线 + 节流冷却**：机器人刚发言后自动进入**活性态**（低阈值平滑接续多轮对话），随时间指数衰减回**惰性态**（高阈值安静潜伏），配合热群冷却机制彻底杜绝高并发空烧。
-
-### 2. 双追踪器自由编排（任意层级 DAG）
-- **代码追踪器 (`code`)**：安全 Python 沙箱（内置 `re`/`math`/`json`/`time`/`datetime` + `event`/`window`/`upstream`），微秒级处理正则、频次、成员特征与多路汇聚；
-- **决策模型追踪器 (`decision`)**：调用 AstrBot `context.decision`，支持 `noul` / `choice` / `score` 题型、上下文窗口、上游结果注入与多模态图片输入；
-- **DAG 调度引擎**：支持 `depends_on` + `ALL` / `ANY` / `NOT` 任意深度依赖树，具备拓扑排序、环路检测、**短路剪枝**、**同层决策自动合批**、全链路 Trace 轨迹与在线 Dry-Run 试跑。
-
-### 3. 主 AI 可编程控制（单工具极简槽位）
-- 通过单个结构化工具 `tracker_workbench` 统一管理工作流（列表、详情、创建/更新、启停、删除、试跑、查看 Trace 与异常值坐标系遥测），最大化节省主模型上下文与工具槽位；
-- 支持**回复后自动追听（Followup Watch）**与过线自动携带防注入证据包唤醒主 AI。
-
-### 4. AstrBot 原生侧栏内嵌 + 独立可视化 Web 工作台
-- **原生侧栏嵌入 (`plugin_page`)**：安装启用后直接在 AstrBot WebUI 侧栏打开可视化看板，兼容桌面端沙箱环境；
-- **独立本地工作台**：默认运行于 `http://127.0.0.1:8120`（严格环回防护），支持实时观测异常值二维散点图、在线拖拽/编辑 DAG 节点、Dry-Run 实时点亮节点与 Trace 审计流。
+</div>
 
 ---
 
-## 快速安装
+## 为什么要做「读空气工作台」？
 
-1. 在 AstrBot 插件管理页输入本仓库地址安装，或克隆至 `data/plugins/astrbot_plugin_tracker_workbench`：
-   ```bash
-   git clone https://github.com/zjj1280637679-ship-it/astrbot_plugin_tracker_workbench.git
-   ```
-2. 推荐同时安装决策模型供应商插件 [astrbot_plugin_gemini_decision](https://github.com/zjj1280637679-ship-it/astrbot_plugin_gemini_decision)，并在本插件配置中指定 `default_decision_provider_id`。
-3. 启用插件后，在 AstrBot WebUI 侧栏或浏览器访问 `http://127.0.0.1:8120` 即可打开可视化工作台。
+把 AI 机器人放进活跃大群，最头疼的永远是**什么时候该插嘴、什么时候该安静**：
+1. **关键词/随机概率太死板**：要不一直装死，要不群友随口提一句就疯狂刷屏；
+2. **每条群消息都调主模型太烧钱**：一小时几百条闲聊，Token 账单直接起飞，还拖慢响应；
+3. **写死在代码里的规则难观测**：到底哪条消息触发了、为什么没触发、决策模型打了多少分，全靠翻日志盲猜。
+
+**读空气工作台 v1.1.0** 用「**二维感知 × 理解异常值坐标系**」搭配「**任意层级 DAG 双追踪器引擎**」解决这一矛盾：先用微秒级 0 成本代码追踪器做感知初筛，过线后再按需调用轻量决策模型合批理解；机器人发言后自动进入**活性态**（低阈值丝滑接续多轮），随时间平滑衰减回**惰性态**（高阈值安静潜伏）；所有曲线、散点、节点与 Trace 都能在 AstrBot 侧栏实时看见、在线试跑。
 
 ---
 
-## 运行单元测试
+## 核心架构与二维唤醒流水线
 
-```bash
-python test_tracker_workbench.py
+```mermaid
+flowchart LR
+    MSG["群聊实时消息流"] --> X["X 轴 · 感知异常值 (0 成本)<br/>词表 · 疑问 · 多媒体 · 净文本密度 · 群脉冲"]
+    X -->|未过初筛阈值| DROP["静默潜伏 (0 Token)"]
+    X -->|过线 + 冷却放行| DAG["DAG 调度引擎<br/>拓扑排序 · 短路剪枝 · 同层合批"]
+    DAG --> CODE["Code 追踪器<br/>安全 Python 沙箱 (微秒级)"]
+    DAG --> DEC["Decision 追踪器<br/>context.decision (noul/choice/score)"]
+    CODE --> Y["Y 轴 · 理解异常值 × 活性/惰性动态曲线"]
+    DEC --> Y
+    Y -->|触发唤醒| WAKE["携带防注入证据包唤醒主 AI<br/>+ 自动挂起 Followup Watch 追听"]
+    DAG -.->|全链路遥测| UI["AstrBot 侧栏 / 127.0.0.1:8120<br/>二维散点图 · DAG 编排 · Dry-Run · Trace"]
 ```
 
-## License
+### 传统随机唤醒 vs 读空气工作台 v1.1.0
 
-[MIT](./LICENSE)
+| 维度 | 传统关键词 / 随机概率 | 🧭 读空气工作台 v1.1.0 |
+|---|---|---|
+| **Token 消耗** | 全量进主模型或随机瞎调 | **X 轴 0 成本初筛 + 同层决策自动合批 + 热群冷却** |
+| **多轮接续体验** | 回复完下一句就断片 | **活性 / 惰性指数衰减曲线 + Followup Watch 自动追听** |
+| **编排自由度** | 硬编码 if-else | **任意深度 DAG**（`depends_on` + `ALL`/`ANY`/`NOT` + 短路剪枝） |
+| **可观测性与调试** | 盲猜黑盒 | **原生侧栏可视化看板**：实时二维散点图、在线 Dry-Run 点亮节点、完整 Trace 审计 |
+| **主模型槽位占用** | 一堆增删改查工具占满上下文 | **仅占 1 个统一工具 `tracker_workbench`** |
+
+---
+
+## 核心能力速览
+
+### 1. 双追踪器自由编排（DAG）
+- **代码追踪器（`code`）**：受控 Python 沙箱（仅开放 `re` / `math` / `json` / `time` / `datetime` + `event` / `window` / `upstream`，禁止文件系统与网络访问），微秒级处理正则、频次、成员特征与多路汇聚；
+- **决策模型追踪器（`decision`）**：原生对接 AstrBot `context.decision`（推荐搭配 [astrbot_plugin_gemini_decision](https://github.com/zjj1280637679-ship-it/astrbot_plugin_gemini_decision) 实现 0 输出 Token 毫秒级并发评估），支持 `noul` / `choice` / `score` 与多模态图片输入。
+
+### 2. 主 AI 单工具极简槽位
+- 仅暴露单个结构化工具 `tracker_workbench`，统一支持：`list` / `get` / `upsert` / `toggle` / `delete` / `dry_run` / `traces` / `telemetry` 等全部工作流与异常值遥测管理；
+- 触发唤醒时自动封装**防 Prompt 注入证据包**，避免群聊恶意文本伪造系统指令。
+
+### 3. 原生侧栏内嵌 + 独立可视化工作台
+- 安装启用后自动注册 AstrBot 侧栏页面 **`读空气工作台`**，兼容桌面端与浏览器 iframe 沙箱；
+- 默认监听 `http://127.0.0.1:8120`（严格环回绑定 + 随机鉴权 Token）。
+
+---
+
+## 安全设计与架构边界
+
+- **严格本机环回与鉴权**：工作台 HTTP/SSE 服务仅绑定 `127.0.0.1`，所有写接口与敏感查询强制校验随机生成的一次性控制 Token（恒定时间比对），禁用 `Origin: null` 与宽松 CORS；
+- **代码追踪器沙箱隔离**：内置 AST 与运行时白名单校验，阻断 `__import__`、属性逃逸、文件与子进程调用；
+- **运行时数据不入库**：`workflows.yaml`、`traces.jsonl*`、`views/dashboard/local_config.js` 等本机状态均已纳入 `.gitignore`。
+- 完整架构契约与验收指标见 [TECH_SPEC.md](TECH_SPEC.md)。
+
+---
+
+## 快速安装与测试
+
+1. 在 AstrBot 插件管理页输入仓库地址安装：
+   ```text
+   https://github.com/zjj1280637679-ship-it/astrbot_plugin_tracker_workbench
+   ```
+2. 推荐搭配安装 [astrbot_plugin_gemini_decision](https://github.com/zjj1280637679-ship-it/astrbot_plugin_gemini_decision)，在插件配置中指定 `default_decision_provider_id`。
+3. 启用后在 AstrBot 侧栏点击 **读空气工作台** 或访问 `http://127.0.0.1:8120` 即可使用。
+
+运行单元测试：
+
+```bash
+python -B test_tracker_workbench.py
+```
+
+## 开源许可
+
+[MIT License](LICENSE)
