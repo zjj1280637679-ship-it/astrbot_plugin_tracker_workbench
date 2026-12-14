@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>AstrBot 事件追踪 DAG 工作流工作台</title>
+<title>读空气工作台</title>
 <style>
   :root, [data-theme="equity"] {
     --bg: #f4f1e6;
@@ -334,7 +334,7 @@
 <div class="shell">
   <header class="topbar">
     <div class="top-left">
-      <div class="brand">⚡ <span>DAG 工作台</span></div>
+      <div class="brand">⚡ <span>读空气工作台</span></div>
       <div class="wf-quick-bar">
         <select id="wfQuickSelect" onchange="selectWorkflow(this.value)" title="切换工作流"></select>
         <span class="sw-wrap" onclick="toggleActiveWorkflow()" title="启用/停用当前工作流">
@@ -522,17 +522,25 @@ function applyResponsiveMode() {
   switchDeckTab(deckTab);
 }
 
+function safeStoreGet(k) {
+  try { return window.localStorage.getItem(k); } catch (_) { return null; }
+}
+function safeStoreSet(k, v) {
+  try { window.localStorage.setItem(k, v); } catch (_) {}
+}
+
 function toggleTheme() {
-  const cur = document.documentElement.getAttribute('data-theme') || 'equity';
+  const cur = document.documentElement.getAttribute('data-theme') || 'dark';
   const next = cur === 'equity' ? 'dark' : 'equity';
   document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem('tracker_wb_theme', next);
+  safeStoreSet('tracker_wb_theme', next);
   document.getElementById('btnTheme').textContent = next === 'equity' ? '🌙 暗夜' : '☀️ 暖米';
   renderDAG();
 }
 
 (function initTheme() {
-  const saved = localStorage.getItem('tracker_wb_theme') || 'equity';
+  const inIframe = (() => { try { return window.self !== window.top; } catch (_) { return true; } })();
+  const saved = safeStoreGet('tracker_wb_theme') || (inIframe ? 'dark' : 'equity');
   document.documentElement.setAttribute('data-theme', saved);
   document.getElementById('btnTheme').textContent = saved === 'equity' ? '🌙 暗夜' : '☀️ 暖米';
 })();
