@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>事件追踪 DAG 工作台</title>
+<style>
+  :root {
+    --bg: #f4f1e6;
+    --card: #faf8f1;
+    --ink: #2c2f26;
+    --muted: #6e7262;
+    --accent: #5f6e4a;
+    --border: #dcd6c4;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    background: var(--bg); color: var(--ink);
+  }
+  iframe { width: 100%; height: 100%; border: 0; display: block; background: var(--bg); }
+  .fallback {
+    position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: var(--bg); padding: 24px;
+  }
+  .card {
+    max-width: 440px; width: 100%; background: var(--card); border: 1px solid var(--border);
+    border-radius: 14px; padding: 24px; text-align: center;
+  }
+  .card h3 { margin: 0 0 8px; font-size: 16px; }
+  .card p { margin: 0 0 16px; font-size: 13px; color: var(--muted); line-height: 1.5; }
+  button {
+    border: 1px solid var(--accent); background: var(--accent); color: #fff;
+    padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 13px;
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <iframe id="wbFrame" allow="clipboard-read; clipboard-write"></iframe>
+  <div id="offlineBox" class="fallback hidden">
+    <div class="card">
+      <h3>事件追踪 DAG 工作台未响应</h3>
+      <p id="offlineDesc">请确认已在插件配置中开启 enable_web_workbench，然后点击下方重试。</p>
+      <button onclick="probeAndLoad()">重新连接</button>
+    </div>
+  </div>
+  <script src="./local_config.js"></script>
+  <script>
+    const BASE = (window.__TRACKER_WORKBENCH_URL__ || "http://127.0.0.1:8120").replace(/\/+$/, "");
+    const frame = document.getElementById("wbFrame");
+    const offline = document.getElementById("offlineBox");
+    const desc = document.getElementById("offlineDesc");
+
+    async function probeAndLoad() {
+      try {
+        const res = await fetch(BASE + "/api/status", { cache: "no-store" });
+        if (res.ok) {
+          offline.classList.add("hidden");
+          if (frame.src !== BASE + "/") frame.src = BASE + "/";
+          return;
+        }
+      } catch (e) {}
+      desc.textContent = "无法连接到本地工作台 (" + BASE + ")，请确认插件已启用 Web 工作台后重试。";
+      offline.classList.remove("hidden");
+    }
+    probeAndLoad();
+  </script>
+</body>
+</html>

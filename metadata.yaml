@@ -1,0 +1,27 @@
+name: astrbot_plugin_tracker_workbench
+display_name: "事件追踪 DAG 工作流工作台"
+desc: |
+  主 AI 可编程的事件追踪 DAG 工作流引擎与本地 Web 可视化工作台。
+  支持任意组合“代码追踪器 (Python 沙箱)”与“决策模型追踪器 (context.decision)”构建任意层级的依赖树 / DAG：
+  拓扑短路剪枝、同层决策自动合批、Dry-Run 试跑、全链路 Trace 轨迹追踪，过线后携带防注入证据包与进程内授权令牌自动唤醒主 AI 调用群管工具。
+version: "1.0.0"
+author: "zjj1280637679-ship-it"
+repo: "https://github.com/zjj1280637679-ship-it/astrbot_plugin_tracker_workbench"
+tags:
+  - decision
+  - workflow
+  - dag
+  - sentinel
+  - workbench
+support_platforms:
+  - aiocqhttp
+  - qq_official
+  - telegram
+  - discord
+  - webchat
+astrbot_version: ">=4.29.4"
+views:
+  - name: dashboard
+    target: plugin_page
+    title: "事件追踪 DAG 工作台"
+    description: "可视化 DAG 工作流编排、奇异值坐标系与实时 Trace 面板"

@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="equity">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>AstrBot 事件追踪 DAG 工作流工作台</title>
+<style>
+  :root, [data-theme="equity"] {
+    --bg: #f4f1e6;
+    --bg-dot: #ded8c5;
+    --panel: #faf8f1;
+    --panel-2: #efeadd;
+    --panel-hover: #e5decb;
+    --border: #d5ceba;
+    --border-strong: #a79e85;
+    --text: #2e332f;
+    --muted: #6c6a5c;
+    --cyan: #247885;
+    --cyan-bg: #e3f2f3;
+    --violet: #654ea3;
+    --violet-bg: #eee8f7;
+    --amber: #b36f24;
+    --amber-bg: #f7ebda;
+    --green: #387a4e;
+    --green-bg: #e2f1e7;
+    --red: #c24141;
+    --red-bg: #f8e4e4;
+    --blue: #5f6e4a;
+    --blue-hover: #4b5939;
+    --edge: #8a8573;
+    --input-bg: #ffffff;
+    --shadow: 0 6px 20px rgba(46, 51, 47, .12);
+  }
+  [data-theme="dark"] {
+    --bg: #0c111b;
+    --bg-dot: #1c2638;
+    --panel: #121927;
+    --panel-2: #192336;
+    --panel-hover: #212e47;
+    --border: #26344d;
+    --border-strong: #3b4f73;
+    --text: #e6eef9;
+    --muted: #8b9db8;
+    --cyan: #22d3ee;
+    --cyan-bg: #0e2230;
+    --violet: #a78bfa;
+    --violet-bg: #1e1836;
+    --amber: #f59e0b;
+    --amber-bg: #292010;
+    --green: #10b981;
+    --green-bg: #0d2b24;
+    --red: #f43f5e;
+    --red-bg: #2d141e;
+    --blue: #3b82f6;
+    --blue-hover: #2563eb;
+    --edge: #526480;
+    --input-bg: #0a0f18;
+    --shadow: 0 8px 24px rgba(0, 0, 0, .42);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 13px;
+  }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+  .shell {
+    display: grid;
+    grid-template-rows: 48px 1fr;
+    width: 100vw; height: 100vh;
+    overflow: hidden;
+  }
+
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 0 12px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    min-width: 0; overflow: hidden;
+  }
+  .top-left, .top-right {
+    display: flex; align-items: center; gap: 7px; min-width: 0; flex-shrink: 0;
+  }
+  .top-left { flex: 1 1 auto; }
+  .brand {
+    font-weight: 700; font-size: 14px; white-space: nowrap; flex-shrink: 0;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .wf-quick-bar {
+    display: none; align-items: center; gap: 6px; min-width: 0; flex: 1 1 200px; max-width: 360px;
+  }
+  .wf-quick-bar select {
+    min-width: 0; flex: 1 1 auto; height: 30px; padding: 0 8px;
+    font-weight: 600; text-overflow: ellipsis;
+  }
+  .sw-wrap {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--muted);
+    white-space: nowrap; flex-shrink: 0; cursor: pointer;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; padding: 3px 8px; border-radius: 999px;
+    background: var(--panel-2); border: 1px solid var(--border); color: var(--muted);
+    white-space: nowrap; flex-shrink: 0;
+  }
+  .pill.ok { color: var(--green); border-color: var(--green); background: var(--green-bg); }
+  .pill.code { color: var(--cyan); border-color: var(--cyan); background: var(--cyan-bg); }
+  .pill.dec { color: var(--violet); border-color: var(--violet); background: var(--violet-bg); }
+
+  button {
+    cursor: pointer; border: 1px solid var(--border); background: var(--panel-2);
+    color: var(--text); border-radius: 7px; padding: 5px 10px; font-size: 12px;
+    white-space: nowrap; flex-shrink: 0; transition: background .14s, border-color .14s;
+    display: inline-flex; align-items: center; gap: 4px;
+  }
+  button:hover { border-color: var(--border-strong); background: var(--panel-hover); }
+  button.primary { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+  button.primary:hover { background: var(--blue-hover); border-color: var(--blue-hover); }
+  button.success { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+  button.success:hover { filter: brightness(1.06); }
+  button.danger { background: var(--red-bg); border-color: var(--red); color: var(--red); }
+  button.danger:hover { filter: brightness(1.06); }
+  button.icon-btn { padding: 5px 8px; }
+
+  .switch {
+    position: relative; width: 32px; height: 18px; border-radius: 999px;
+    background: var(--border-strong); flex-shrink: 0; cursor: pointer; transition: .15s;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px;
+    border-radius: 50%; background: #fff; transition: .15s;
+  }
+  .switch.on { background: var(--green); }
+  .switch.on::after { left: 16px; }
+
+  /* 公平主义按需自适应布局 (Equity Adaptive Layout):
+     - 宽屏 (>1140px): 轻巧可折左栏 + 弹性最大画布 + 可拖拽右栏编辑
+     - 窄/预览屏 (<=1140px): 拆掉挤压画布的固定左右栏！工作流收敛到顶栏下拉，
+       上方 100% 宽自适应全图 DAG 画布，下方 100% 宽按需标签工作区，中间可拖拽分配高度 */
+  .body-area {
+    display: flex; width: 100%; height: 100%; min-height: 0; min-width: 0; overflow: hidden;
+  }
+
+  .sidebar {
+    width: 230px; min-width: 185px; max-width: 320px; flex-shrink: 0;
+    background: var(--panel); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  }
+  .sidebar.collapsed { display: none; }
+  .side-hdr {
+    padding: 9px 12px; font-size: 11px; font-weight: 700; color: var(--muted);
+    letter-spacing: .05em; text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .wf-list { flex: 1; overflow-y: auto; padding: 8px; }
+  .wf-card {
+    padding: 9px 10px; border-radius: 9px; border: 1px solid var(--border);
+    background: var(--panel-2); margin-bottom: 8px; cursor: pointer; transition: .14s;
+  }
+  .wf-card:hover { border-color: var(--border-strong); }
+  .wf-card.active { border-color: var(--blue); box-shadow: inset 0 0 0 1px var(--blue); }
+  .wf-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+  .wf-card-name { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wf-card-desc {
+    font-size: 11px; color: var(--muted); line-height: 1.38;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .wf-card-tags { display: flex; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+
+  .stage {
+    flex: 1 1 auto; min-width: 0; min-height: 0;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .canvas-toolbar {
+    height: 40px; flex-shrink: 0; padding: 0 12px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    overflow: hidden;
+  }
+  .canvas-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; flex: 1 1 auto; }
+  .canvas-title {
+    font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .canvas-tools { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  .canvas-box {
+    flex: 1 1 54%; min-height: 160px; position: relative; overflow: hidden;
+    background: radial-gradient(circle at 1px 1px, var(--bg-dot) 1px, transparent 0) 0 0 / 20px 20px var(--bg);
+  }
+  svg#dagSvg {
+    width: 100%; height: 100%; display: block; user-select: none;
+  }
+  .canvas-floating {
+    position: absolute; right: 10px; bottom: 10px;
+    display: flex; gap: 4px; padding: 4px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    box-shadow: var(--shadow);
+  }
+  .canvas-legend {
+    position: absolute; left: 10px; bottom: 10px;
+    display: flex; gap: 8px; align-items: center; padding: 4px 9px;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+    font-size: 11px; color: var(--muted); opacity: .94;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 3px; }
+
+  .node-rect { rx: 11; ry: 11; stroke-width: 1.8; transition: filter .14s; cursor: pointer; }
+  .node-group:hover .node-rect { filter: brightness(1.06); }
+  .node-group.selected .node-rect { stroke-width: 3; filter: drop-shadow(0 0 7px rgba(95,110,74,.45)); }
+  .node-group.st-passed .node-rect { stroke: var(--green) !important; fill: var(--green-bg) !important; }
+  .node-group.st-failed .node-rect { stroke: var(--red) !important; fill: var(--red-bg) !important; }
+  .node-group.st-pruned .node-rect { stroke: var(--edge) !important; stroke-dasharray: 6 4; opacity: .52; }
+  .node-group.st-error .node-rect { stroke: var(--amber) !important; fill: var(--amber-bg) !important; }
+
+  .h-splitter {
+    height: 6px; flex-shrink: 0; cursor: row-resize;
+    background: var(--border); position: relative; transition: background .15s;
+  }
+  .h-splitter:hover, .h-splitter.dragging { background: var(--blue); }
+  .h-splitter::after {
+    content: ""; position: absolute; left: 50%; top: 2px; transform: translateX(-50%);
+    width: 38px; height: 2px; border-radius: 2px; background: var(--muted); opacity: .7;
+  }
+
+  .v-splitter {
+    width: 5px; flex-shrink: 0; cursor: col-resize;
+    background: var(--border); transition: background .15s;
+  }
+  .v-splitter:hover, .v-splitter.dragging { background: var(--blue); }
+
+  .workdeck {
+    flex: 0 0 44%; min-height: 150px; max-height: 75%;
+    background: var(--panel); display: flex; flex-direction: column;
+    min-width: 0; overflow: hidden;
+  }
+  .workdeck.minimized { flex: 0 0 36px !important; min-height: 36px; }
+  .workdeck.minimized .deck-body { display: none; }
+
+  .tabbar {
+    height: 36px; flex-shrink: 0; padding: 0 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    overflow-x: auto;
+  }
+  .tab-group { display: flex; align-items: center; gap: 2px; height: 100%; }
+  .tab {
+    height: 100%; display: inline-flex; align-items: center; gap: 5px;
+    padding: 0 11px; font-size: 12px; color: var(--muted); cursor: pointer;
+    border-bottom: 2px solid transparent; white-space: nowrap; flex-shrink: 0;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); border-bottom-color: var(--blue); font-weight: 600; }
+
+  .deck-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 14px; }
+
+  .right-inspector {
+    width: 360px; min-width: 280px; max-width: 540px; flex-shrink: 0;
+    background: var(--panel); display: flex; flex-direction: column;
+    min-height: 0; overflow: hidden;
+  }
+
+  .form-grid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px 14px;
+  }
+  .form-span2 { grid-column: 1 / -1; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field label { font-size: 11px; font-weight: 600; color: var(--muted); }
+  input[type="text"], input[type="number"], select, textarea {
+    width: 100%; background: var(--input-bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px; padding: 6px 9px;
+    font-size: 12px; font-family: inherit; outline: none;
+  }
+  input:focus, select:focus, textarea:focus { border-color: var(--blue); }
+  textarea.code-ed {
+    font-family: "Cascadia Code", "Fira Code", Consolas, monospace;
+    font-size: 12px; line-height: 1.5; min-height: 112px; resize: vertical;
+  }
+  .hint { font-size: 11px; color: var(--muted); line-height: 1.45; margin-top: 3px; }
+
+  .dep-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip-check {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px;
+    border-radius: 7px; background: var(--panel-2); border: 1px solid var(--border);
+    font-size: 11.5px; cursor: pointer; user-select: none; transition: .12s;
+  }
+  .chip-check:hover { border-color: var(--border-strong); }
+  .chip-check.checked { border-color: var(--blue); background: var(--green-bg); color: var(--text); }
+  .chip-check input { accent-color: var(--blue); margin: 0; cursor: pointer; }
+
+  .sim-bar {
+    display: grid; grid-template-columns: 205px 105px 105px 1fr auto; gap: 8px; align-items: end;
+  }
+  @media (max-width: 860px) {
+    .sim-bar { grid-template-columns: 1.5fr 1fr 1fr; }
+    .sim-bar .sim-text-col { grid-column: 1 / -1; }
+    .sim-bar .sim-btn-col { grid-column: 1 / -1; }
+  }
+  pre.out-box {
+    margin: 10px 0 0; padding: 10px; border-radius: 8px; background: var(--input-bg);
+    border: 1px solid var(--border); font-size: 11.5px; line-height: 1.45;
+    max-height: 160px; overflow: auto; font-family: Consolas, monospace; color: var(--text);
+  }
+
+  .trace-row {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--panel-2); margin-bottom: 6px; cursor: pointer; transition: .12s;
+  }
+  .trace-row:hover { border-color: var(--blue); }
+
+  .toast {
+    position: fixed; bottom: 16px; right: 16px; z-index: 999;
+    padding: 9px 14px; border-radius: 8px; background: var(--panel);
+    border: 1.5px solid var(--blue); color: var(--text); font-size: 12px;
+    box-shadow: var(--shadow); display: none;
+  }
+
+  body.compact .sidebar,
+  body.compact .right-inspector,
+  body.compact .v-splitter { display: none !important; }
+  body.compact .wf-quick-bar { display: flex !important; }
+  body.compact .wide-only { display: none !important; }
+  body:not(.compact) .compact-only { display: none !important; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header class="topbar">
+    <div class="top-left">
+      <div class="brand">⚡ <span>DAG 工作台</span></div>
+      <div class="wf-quick-bar">
+        <select id="wfQuickSelect" onchange="selectWorkflow(this.value)" title="切换工作流"></select>
+        <span class="sw-wrap" onclick="toggleActiveWorkflow()" title="启用/停用当前工作流">
+          <div id="wfQuickSwitch" class="switch"></div>
+          <span id="wfQuickState">停用</span>
+        </span>
+      </div>
+      <span id="statusProvider" class="pill ok" title="当前默认决策模型">决策模型...</span>
+      <span id="statusCounts" class="pill wide-only">0/0</span>
+    </div>
+    <div class="top-right">
+      <button class="icon-btn" id="btnTheme" onclick="toggleTheme()" title="切换暖米公平 / 暗夜主题">🌙 暗夜</button>
+      <button class="icon-btn wide-only" onclick="toggleSidebar()" title="折叠/展开左侧列表">◧ 列表</button>
+      <button class="icon-btn" onclick="createBlankWorkflow()" title="新建空白 DAG 工作流">+ 新建</button>
+      <button class="icon-btn" onclick="refreshAll()" title="刷新数据">↻</button>
+      <button class="primary" onclick="saveCurrentWorkflow()">💾 保存</button>
+    </div>
+  </header>
+
+  <div class="body-area">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-hdr">
+        <span>会话隔离视图</span>
+        <span id="wfCountLabel">0</span>
+      </div>
+      <div style="padding:7px 8px;border-bottom:1px solid var(--border);background:var(--panel);">
+        <select id="sessionFilterSel" onchange="changeSessionFilter(this.value)" title="按会话筛选独立哨兵体系">
+          <option value="all">🌐 全部会话</option>
+        </select>
+      </div>
+      <div class="wf-list" id="wfList"></div>
+    </aside>
+
+    <main class="stage">
+      <div class="canvas-toolbar">
+        <div class="canvas-title-wrap">
+          <span class="canvas-title" id="activeWfTitle">未选择工作流</span>
+          <span class="pill" id="activeWfId"></span>
+        </div>
+        <div class="canvas-tools">
+          <button onclick="addNode('code')" style="color:var(--cyan);border-color:var(--cyan);">+ 代码</button>
+          <button onclick="addNode('decision')" style="color:var(--violet);border-color:var(--violet);">+ 决策</button>
+          <button onclick="cloneToSessionPrompt()" title="克隆此工作流到指定会话独立维护">📋 克隆到会话</button>
+          <button onclick="clearTraceHighlight()" title="清除试跑高亮">清高亮</button>
+          <button class="danger" onclick="deleteCurrentWorkflow()" title="删除当前工作流">删除</button>
+        </div>
+      </div>
+
+      <div class="canvas-box" id="canvasBox">
+        <svg id="dagSvg" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="canvas-legend">
+          <span><i class="dot" style="background:var(--cyan)"></i>代码</span>
+          <span><i class="dot" style="background:var(--violet)"></i>决策</span>
+          <span><i class="dot" style="background:var(--amber)"></i>唤醒主 AI</span>
+          <span><i class="dot" style="background:var(--green)"></i>通过</span>
+        </div>
+        <div class="canvas-floating">
+          <button class="icon-btn" onclick="zoomCanvas(1.18)" title="放大">＋</button>
+          <button class="icon-btn" onclick="zoomCanvas(0.85)" title="缩小">－</button>
+          <button class="icon-btn" onclick="resetCanvasView()" title="自适应全图">自适应</button>
+        </div>
+      </div>
+
+      <div class="h-splitter" id="hSplitter" title="上下拖拽调整画布与下方工作区高度"></div>
+
+      <section class="workdeck" id="workdeck">
+        <div class="tabbar">
+          <div class="tab-group">
+            <div class="tab active compact-only" id="tabDeckNode" onclick="switchDeckTab('node')">✏️ 节点编辑</div>
+            <div class="tab" id="tabDeckSim" onclick="switchDeckTab('sim')">▶ Dry-Run 试跑</div>
+            <div class="tab compact-only" id="tabDeckWf" onclick="switchDeckTab('wf')">⚙️ 工作流设置</div>
+            <div class="tab" id="tabDeckTraces" onclick="switchDeckTab('traces')">📜 Trace 轨迹</div>
+            <div class="tab" id="tabDeckSing" onclick="switchDeckTab('sing')">🎯 奇异值坐标系</div>
+            <div class="tab" id="tabDeckJson" onclick="switchDeckTab('json')">{ } JSON</div>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button class="icon-btn" id="btnToggleDeck" onclick="toggleDeckMin()" title="折叠/展开下方工作区">▾</button>
+          </div>
+        </div>
+
+        <div class="deck-body" id="paneDeckNode"></div>
+
+        <div class="deck-body" id="paneDeckSim" style="display:none;">
+          <div class="sim-bar">
+            <div class="field">
+              <label>事件类型</label>
+              <select id="simEventType">
+                <option value="message.group">message.group (群消息)</option>
+                <option value="request.group.add">request.group.add (加群申请)</option>
+                <option value="notice.group_upload">notice.group_upload (群文件)</option>
+                <option value="notice.group_msg_emoji_like">notice.group_msg_emoji_like (表情)</option>
+                <option value="notice.group_increase">notice.group_increase (新人入群)</option>
+              </select>
+            </div>
+            <div class="field"><label>群号</label><input id="simGroupId" type="text" value="100001" /></div>
+            <div class="field"><label>发言者 QQ</label><input id="simUserId" type="text" value="200002" /></div>
+            <div class="field sim-text-col">
+              <label>模拟文本 / 入群备注（自动提取 URL）</label>
+              <input id="simText" type="text" value="兼职日结加V: abc12345 扫码进群领红包 https://spam.example.com" />
+            </div>
+            <div class="sim-btn-col">
+              <button class="success" id="btnDryRun" onclick="runDryRun()" style="width:100%;justify-content:center;">▶ Dry-Run 试跑</button>
+            </div>
+          </div>
+          <pre id="simOutput" class="out-box">点击「▶ Dry-Run 试跑」实时执行当前 DAG（调用真实决策模型），上方依赖树节点将按通过 / 失败 / 短路剪枝实时点亮。</pre>
+        </div>
+
+        <div class="deck-body" id="paneDeckWf" style="display:none;"></div>
+        <div class="deck-body" id="paneDeckTraces" style="display:none;"><div id="traceList"></div></div>
+        <div class="deck-body" id="paneDeckSing" style="display:none;">
+          <div style="display:grid;grid-template-columns:minmax(300px,1.15fr) minmax(260px,1fr);gap:14px;align-items:start;">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <strong style="font-size:12px;">🎯 感知奇异值 (X·程序) × 理解奇异值 (Y·决策模型)</strong>
+                <button class="icon-btn" onclick="loadSingularity()" title="刷新坐标系">↻ 刷新</button>
+              </div>
+              <svg id="singularitySvg" viewBox="0 0 360 240" style="width:100%;max-height:230px;background:var(--card);border:1px solid var(--border);border-radius:8px;display:block;"></svg>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin-top:6px;">
+                <span>🟣 直通唤醒</span><span>🟢 过线激活</span><span>🟡 决策静默</span><span>⚪ 感知拦截</span>
+              </div>
+              <div id="singSessions" style="margin-top:8px;font-size:11px;display:flex;flex-direction:column;gap:4px;"></div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;">
+              <div class="field">
+                <label>活性词表（逗号/换行分隔，命中瞬间拉升活性）</label>
+                <textarea id="singLexicon" rows="3" style="width:100%;font-size:12px;"></textarea>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div class="field"><label>活性衰减半衰期 τ (秒)</label><input id="singTau" type="number" step="10" min="15" /></div>
+                <div class="field"><label>词表命中活性增量</label><input id="singLexBoost" type="number" step="0.05" min="0" max="1" /></div>
+                <div class="field"><label>惰性·感知门槛 (高)</label><input id="singDP" type="number" step="0.02" min="0" max="1" /></div>
+                <div class="field"><label>活性·感知门槛 (低)</label><input id="singAP" type="number" step="0.02" min="0" max="1" /></div>
+                <div class="field"><label>惰性·理解门槛 (高)</label><input id="singDC" type="number" step="0.02" min="0.05" max="0.99" /></div>
+                <div class="field"><label>活性·理解门槛 (低)</label><input id="singAC" type="number" step="0.02" min="0.05" max="0.99" /></div>
+              </div>
+              <button class="primary" onclick="saveSingularityConfig()">💾 保存奇异值与活性参数（立即生效）</button>
+            </div>
+          </div>
+        </div>
+        <div class="deck-body" id="paneDeckJson" style="display:none;">
+          <textarea id="rawJsonEditor" class="code-ed" style="min-height:135px;"></textarea>
+          <div style="margin-top:8px;display:flex;gap:8px;">
+            <button class="primary" onclick="applyRawJson()">应用 JSON 到画布</button>
+            <button onclick="saveCurrentWorkflow()">保存工作流</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <div class="v-splitter" id="vSplitter" title="左右拖拽调整编辑器宽度"></div>
+    <aside class="right-inspector" id="rightInspector">
+      <div class="tabbar">
+        <div class="tab-group">
+          <div class="tab active" id="tabWideNode" onclick="switchWideInsp('node')">✏️ 节点编辑</div>
+          <div class="tab" id="tabWideWf" onclick="switchWideInsp('wf')">⚙️ 工作流设置</div>
+        </div>
+      </div>
+      <div class="deck-body" id="paneWideNode"></div>
+      <div class="deck-body" id="paneWideWf" style="display:none;"></div>
+    </aside>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+let workflows = [];
+let sessions = [];
+let sessionFilter = 'all';
+let traces = [];
+let activeWf = null;
+let selectedNodeId = null;
+let activeTrace = null;
+let deckTab = window.innerWidth <= 1140 ? 'node' : 'sim';
+
+let vb = { x: 0, y: 0, w: 960, h: 360 };
+let baseVb = { x: 0, y: 0, w: 960, h: 360 };
+let isPanning = false, panStart = null;
+
+function applyResponsiveMode() {
+  const isCompact = window.innerWidth <= 1140;
+  document.body.classList.toggle('compact', isCompact);
+  if (!isCompact && (deckTab === 'node' || deckTab === 'wf')) {
+    deckTab = 'sim';
+  }
+  switchDeckTab(deckTab);
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute('data-theme') || 'equity';
+  const next = cur === 'equity' ? 'dark' : 'equity';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('tracker_wb_theme', next);
+  document.getElementById('btnTheme').textContent = next === 'equity' ? '🌙 暗夜' : '☀️ 暖米';
+  renderDAG();
+}
+
+(function initTheme() {
+  const saved = localStorage.getItem('tracker_wb_theme') || 'equity';
+  document.documentElement.setAttribute('data-theme', saved);
+  document.getElementById('btnTheme').textContent = saved === 'equity' ? '🌙 暗夜' : '☀️ 暖米';
+})();
+
+function toggleSidebar() { document.getElementById('sidebar').classList.toggle('collapsed'); }
+function toggleDeckMin() {
+  const deck = document.getElementById('workdeck');
+  const min = deck.classList.toggle('minimized');
+  document.getElementById('btnToggleDeck').textContent = min ? '▴' : '▾';
+}
+
+function toast(msg, isErr=false) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.borderColor = isErr ? 'var(--red)' : 'var(--blue)';
+  el.style.display = 'block';
+  clearTimeout(window._tTimer);
+  window._tTimer = setTimeout(() => el.style.display = 'none', 3200);
+}
+
+async function api(path, opts={}) {
+  const r = await fetch(path, { headers: {'Content-Type': 'application/json'}, ...opts });
+  const data = await r.json();
+  if (!r.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + r.status));
+  return data;
+}
+
+async function refreshAll() {
+  try {
+    const sfQuery = sessionFilter && sessionFilter !== 'all'
+      ? `?session_id=${encodeURIComponent(sessionFilter)}`
+      : '';
+    const trQuery = sessionFilter && sessionFilter !== 'all' && sessionFilter !== 'global'
+      ? `?limit=40&session_id=${encodeURIComponent(sessionFilter)}`
+      : '?limit=40';
+    const [st, ss, wfs, tr] = await Promise.all([
+      api('/api/status'),
+      api('/api/sessions'),
+      api('/api/workflows' + sfQuery),
+      api('/api/traces' + trQuery),
+    ]);
+    sessions = ss.sessions || [];
+    workflows = wfs.workflows || [];
+    traces = tr.traces || [];
+    renderSessionFilter();
+    const dpName = st.default_decision_provider || '未配置';
+    const spEl = document.getElementById('statusProvider');
+    spEl.title = '决策模型: ' + dpName;
+    spEl.textContent = window.innerWidth <= 920
+      ? ('✓ ' + dpName.replace(/^google_/, '').replace(/_decision$/, ''))
+      : ('决策: ' + dpName);
+    document.getElementById('statusCounts').textContent =
+      `${st.enabled_count}/${st.workflow_count} 启用 · ${st.trace_count} Traces`;
+    document.getElementById('wfCountLabel').textContent = workflows.length;
+
+    if (!activeWf && workflows.length) {
+      activeWf = structuredClone(workflows[0]);
+      selectedNodeId = activeWf.nodes[0]?.id || null;
+    } else if (activeWf) {
+      const fresh = workflows.find(w => w.id === activeWf.id);
+      activeWf = fresh ? structuredClone(fresh) : (workflows[0] ? structuredClone(workflows[0]) : null);
+    }
+    renderWorkflowSelectors();
+    renderDAG(true);
+    renderInspectors();
+    renderTraces();
+    syncRawJson();
+  } catch (e) {
+    toast('加载失败: ' + e.message, true);
+  }
+}
+
+function selectWorkflow(id) {
+  const found = workflows.find(w => w.id === id);
+  if (!found) return;
+  activeWf = structuredClone(found);
+  selectedNodeId = activeWf.nodes[0]?.id || null;
+  activeTrace = null;
+  renderWorkflowSelectors();
+  renderDAG(true);
+  renderInspectors();
+  syncRawJson();
+}
+
+function renderSessionFilter() {
+  const sel = document.getElementById('sessionFilterSel');
+  if (!sel) return;
+  const opts = [`<option value="all" ${sessionFilter==='all'?'selected':''}>🌐 全部会话</option>`];
+  for (const s of sessions) {
+    const lbl = s.session_id === 'global'
+      ? `📌 全局共享 (${s.workflow_count})`
+      : `💬 ${s.label} (${s.workflow_count})`;
+    opts.push(`<option value="${esc(s.session_id)}" ${sessionFilter===s.session_id?'selected':''}>${esc(lbl)}</option>`);
+  }
+  sel.innerHTML = opts.join('');
+}
+
+function changeSessionFilter(sid) {
+  sessionFilter = sid || 'all';
+  activeWf = null;
+  activeTrace = null;
+  refreshAll();
+}
+
+async function cloneToSessionPrompt() {
+  if (!activeWf) return;
+  const target = prompt(
+    '请输入要绑定到的独立会话 ID（例如 group:123456、aiocqhttp:GroupMessage:123456 或 private:789012）：',
+    sessionFilter !== 'all' && sessionFilter !== 'global' ? sessionFilter : 'group:100001'
+  );
+  if (!target || !target.trim()) return;
+  try {
+    const res = await api(`/api/workflows/${encodeURIComponent(activeWf.id)}/clone`, {
+      method: 'POST',
+      body: JSON.stringify({ session_id: target.trim(), enabled: false }),
+    });
+    sessionFilter = res.workflow.session_id;
+    activeWf = res.workflow;
+    toast(`已克隆为会话 ${res.workflow.session_id} 的独立哨兵 (${res.workflow.id})`);
+    await refreshAll();
+  } catch (e) { toast('克隆失败: ' + e.message, true); }
+}
+
+function renderWorkflowSelectors() {
+  const sel = document.getElementById('wfQuickSelect');
+  sel.innerHTML = workflows.map(w =>
+    `<option value="${esc(w.id)}" ${activeWf && activeWf.id===w.id ? 'selected':''}>${w.enabled?'🟢 ':'⚪ '}${esc(w.name)}</option>`
+  ).join('');
+  const qsw = document.getElementById('wfQuickSwitch');
+  const qst = document.getElementById('wfQuickState');
+  const isOn = Boolean(activeWf && activeWf.enabled);
+  qsw.classList.toggle('on', isOn);
+  if (qst) qst.textContent = isOn ? '启用' : '停用';
+
+  const box = document.getElementById('wfList');
+  box.innerHTML = '';
+  for (const wf of workflows) {
+    const card = document.createElement('div');
+    card.className = 'wf-card' + (activeWf && activeWf.id === wf.id ? ' active' : '');
+    card.onclick = () => selectWorkflow(wf.id);
+    const nCode = (wf.nodes || []).filter(n => n.type === 'code').length;
+    const nDec = (wf.nodes || []).filter(n => n.type === 'decision').length;
+    const ttlTag = (typeof wf.remaining_seconds === 'number')
+      ? `<span class="pill">${wf.source === 'auto_followup' ? '续聊' : '限时'} ${wf.remaining_seconds}s</span>`
+      : '';
+    const modeTag = wf.wake_mode === 'chat_pipeline' ? '<span class="pill dec">对话唤醒</span>' : '';
+    card.innerHTML = `
+      <div class="wf-card-top">
+        <div class="wf-card-name" title="${esc(wf.name)}">${esc(wf.name)}</div>
+        <div class="switch ${wf.enabled ? 'on' : ''}" title="启用/停用"
+             onclick="event.stopPropagation(); toggleWorkflow('${esc(wf.id)}', ${!wf.enabled})"></div>
+      </div>
+      <div class="wf-card-desc">${esc(wf.description || wf.id)}</div>
+      <div class="wf-card-tags">
+        <span class="pill">${esc(wf.session_id === 'global' ? '全局' : clip(wf.session_id, 18))}</span>
+        ${modeTag}${ttlTag}
+        <span class="pill code">${nCode} 代码</span>
+        <span class="pill dec">${nDec} 决策</span>
+      </div>
+    `;
+    box.appendChild(card);
+  }
+}
+
+async function toggleActiveWorkflow() {
+  if (!activeWf) return;
+  await toggleWorkflow(activeWf.id, !activeWf.enabled);
+}
+
+async function toggleWorkflow(id, enabled) {
+  try {
+    await api(`/api/workflows/${encodeURIComponent(id)}/toggle`, {
+      method: 'POST', body: JSON.stringify({enabled})
+    });
+    toast(enabled ? `已启用 ${id}` : `已停用 ${id}`);
+    await refreshAll();
+  } catch (e) { toast(e.message, true); }
+}
+
+function computeLayers(nodes) {
+  const map = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const depth = {};
+  function getDepth(id, seen=new Set()) {
+    if (depth[id] !== undefined) return depth[id];
+    if (seen.has(id)) return 0;
+    seen.add(id);
+    const n = map[id];
+    if (!n || !n.depends_on || !n.depends_on.length) return depth[id] = 0;
+    return depth[id] = 1 + Math.max(...n.depends_on.map(p => getDepth(p, new Set(seen))));
+  }
+  nodes.forEach(n => getDepth(n.id));
+  const layers = [];
+  for (const n of nodes) {
+    const d = depth[n.id] || 0;
+    if (!layers[d]) layers[d] = [];
+    layers[d].push(n);
+  }
+  return layers.filter(Boolean);
+}
+
+function applySvgViewBox() {
+  document.getElementById('dagSvg').setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+}
+function zoomCanvas(factor) {
+  const cx = vb.x + vb.w / 2, cy = vb.y + vb.h / 2;
+  vb.w = Math.max(320, Math.min(3600, vb.w / factor));
+  vb.h = Math.max(160, Math.min(2000, vb.h / factor));
+  vb.x = cx - vb.w / 2; vb.y = cy - vb.h / 2;
+  applySvgViewBox();
+}
+function resetCanvasView() { vb = { ...baseVb }; applySvgViewBox(); }
+
+function renderDAG(resetFit=false) {
+  const svg = document.getElementById('dagSvg');
+  if (!activeWf) {
+    document.getElementById('activeWfTitle').textContent = '未选择工作流';
+    document.getElementById('activeWfId').textContent = '';
+    svg.innerHTML = '';
+    return;
+  }
+  document.getElementById('activeWfTitle').textContent = activeWf.name;
+  document.getElementById('activeWfId').textContent = activeWf.id;
+
+  const cs = getComputedStyle(document.documentElement);
+  const cCyan = cs.getPropertyValue('--cyan').trim();
+  const cCyanBg = cs.getPropertyValue('--cyan-bg').trim();
+  const cViolet = cs.getPropertyValue('--violet').trim();
+  const cVioletBg = cs.getPropertyValue('--violet-bg').trim();
+  const cAmber = cs.getPropertyValue('--amber').trim();
+  const cAmberBg = cs.getPropertyValue('--amber-bg').trim();
+  const cGreen = cs.getPropertyValue('--green').trim();
+  const cEdge = cs.getPropertyValue('--edge').trim();
+  const cText = cs.getPropertyValue('--text').trim();
+  const cMuted = cs.getPropertyValue('--muted').trim();
+
+  const nodes = activeWf.nodes || [];
+  const layers = computeLayers(nodes);
+  const nodeW = 236, nodeH = 84, gapX = 86, gapY = 34, padX = 32, padY = 36;
+
+  const maxRows = Math.max(1, ...layers.map(l => l.length));
+  const totalGraphH = maxRows * nodeH + (maxRows - 1) * gapY;
+  const pos = {};
+  const colOf = {};
+  const colBottom = {};
+  layers.forEach((layer, col) => {
+    const colH = layer.length * nodeH + (layer.length - 1) * gapY;
+    const offsetY = padY + (totalGraphH - colH) / 2;
+    layer.forEach((n, row) => {
+      const y = offsetY + row * (nodeH + gapY);
+      pos[n.id] = { x: padX + col * (nodeW + gapX), y };
+      colOf[n.id] = col;
+      colBottom[col] = Math.max(colBottom[col] || 0, y + nodeH);
+    });
+  });
+
+  const wakePos = {
+    x: padX + layers.length * (nodeW + gapX),
+    y: padY + (totalGraphH - nodeH) / 2,
+  };
+
+  baseVb = {
+    x: 0,
+    y: 0,
+    w: Math.max(680, wakePos.x + nodeW + padX),
+    h: Math.max(255, totalGraphH + padY * 2 + 44),
+  };
+  if (resetFit || vb.w === 960) vb = { ...baseVb };
+  applySvgViewBox();
+
+  const depended = new Set();
+  nodes.forEach(n => (n.depends_on||[]).forEach(d => depended.add(d)));
+  const trigIds = (activeWf.trigger_nodes && activeWf.trigger_nodes.length)
+    ? activeWf.trigger_nodes
+    : nodes.filter(n => !depended.has(n.id)).map(n => n.id);
+
+  let html = `
+    <defs>
+      <clipPath id="nodeCardClip"><rect x="0" y="0" width="${nodeW - 8}" height="${nodeH}" rx="10" ry="10"/></clipPath>
+      <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="${cEdge}"/>
+      </marker>
+      <marker id="arrGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="${cGreen}"/>
+      </marker>
+      <marker id="arrAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 0 1 L 10 5 L 0 9 z" fill="${cAmber}"/>
+      </marker>
+    </defs>
+  `;
+
+  for (const n of nodes) {
+    const to = pos[n.id];
+    const deps = n.depends_on || [];
+    deps.forEach((dep, idx) => {
+      const fr = pos[dep];
+      if (!fr || !to) return;
+      const x1 = fr.x + nodeW, y1 = fr.y + nodeH / 2;
+      const spread = deps.length > 1 ? ((idx / (deps.length - 1)) - 0.5) * 28 : 0;
+      const x2 = to.x, y2 = to.y + nodeH / 2 + spread;
+      const depPassed = activeTrace && activeTrace.node_results && activeTrace.node_results[dep]?.passed;
+      const color = depPassed ? cGreen : cEdge;
+      const mk = depPassed ? 'url(#arrGreen)' : 'url(#arr)';
+      const colSpan = (colOf[n.id] ?? 0) - (colOf[dep] ?? 0);
+
+      if (colSpan > 1) {
+        // Skip-layer edge: sweep cleanly below intermediate columns with clearance!
+        let maxMidBot = Math.max(y1, y2);
+        for (let c = (colOf[dep] ?? 0) + 1; c < (colOf[n.id] ?? 0); c++) {
+          maxMidBot = Math.max(maxMidBot, colBottom[c] || 0);
+        }
+        const laneY = Math.max(y1, maxMidBot + 24);
+        html += `<path d="M ${x1} ${y1} C ${x1 + 52} ${y1}, ${x1 + 36} ${laneY}, ${(x1 + x2) / 2} ${laneY} S ${x2 - 44} ${y2}, ${x2} ${y2}" fill="none" stroke="${color}" stroke-width="${depPassed?2.6:1.8}" marker-end="${mk}"/>`;
+      } else {
+        const mx = (x1 + x2) / 2;
+        html += `<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" fill="none" stroke="${color}" stroke-width="${depPassed?2.6:1.8}" marker-end="${mk}"/>`;
+        if (idx === 0 && (deps.length > 1 || n.combine === 'NOT')) {
+          html += `<text x="${mx}" y="${Math.min(y1, y2) - 8}" text-anchor="middle" fill="${cMuted}" font-size="11" font-weight="700">${esc(n.combine)}</text>`;
+        }
+      }
+    });
+  }
+
+  for (const tid of trigIds) {
+    const fr = pos[tid];
+    if (!fr) continue;
+    const x1 = fr.x + nodeW, y1 = fr.y + nodeH / 2;
+    const x2 = wakePos.x, y2 = wakePos.y + nodeH / 2;
+    const mx = (x1 + x2) / 2;
+    const ok = activeTrace && activeTrace.node_results && activeTrace.node_results[tid]?.passed;
+    html += `<path d="M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}" fill="none" stroke="${ok?cAmber:cEdge}" stroke-dasharray="5 3" stroke-width="${ok?2.6:1.8}" marker-end="${ok?'url(#arrAmber)':'url(#arr)'}"/>`;
+  }
+
+  for (const n of nodes) {
+    const p = pos[n.id];
+    const isCode = n.type === 'code';
+    const stroke = isCode ? cCyan : cViolet;
+    const fill = isCode ? cCyanBg : cVioletBg;
+    const tr = activeTrace && activeTrace.node_results ? activeTrace.node_results[n.id] : null;
+    const stClass = tr ? ('st-' + tr.status) : '';
+    const selClass = selectedNodeId === n.id ? 'selected' : '';
+    const tag = isCode ? '</> CODE' : ('◈ ' + (n.config.question_type || 'noul').toUpperCase());
+    const sub = tr
+      ? `${tr.status.toUpperCase()} · ${tr.elapsed_ms}ms ${tr.reason ? '· ' + tr.reason : ''}`
+      : (isCode ? 'Python 沙箱追踪器' : (n.config.instructions || ''));
+
+    html += `
+      <g class="node-group ${stClass} ${selClass}" transform="translate(${p.x},${p.y})" onclick="selectNode('${esc(n.id)}')">
+        <rect class="node-rect" width="${nodeW}" height="${nodeH}" fill="${fill}" stroke="${stroke}"/>
+        <g clip-path="url(#nodeCardClip)">
+          <text x="12" y="23" fill="${stroke}" font-size="10.5" font-weight="700">${esc(tag)}</text>
+          <text x="${nodeW-12}" y="23" text-anchor="end" fill="${cMuted}" font-size="10">${esc(clipVis(n.id, 18))}</text>
+          <text x="12" y="47" fill="${cText}" font-size="13.5" font-weight="700">${esc(clipVis(n.name, 26))}</text>
+          <text x="12" y="68" fill="${cMuted}" font-size="11">${esc(clipVis(sub, 30))}</text>
+        </g>
+      </g>
+    `;
+  }
+
+  const wakeHit = activeTrace && activeTrace.triggered;
+  html += `
+    <g class="node-group ${wakeHit ? 'st-passed' : ''}" transform="translate(${wakePos.x},${wakePos.y})" onclick="openWfSettings()">
+      <rect class="node-rect" width="${nodeW}" height="${nodeH}" fill="${cAmberBg}" stroke="${wakeHit ? cGreen : cAmber}"/>
+      <g clip-path="url(#nodeCardClip)">
+        <text x="12" y="23" fill="${cAmber}" font-size="10.5" font-weight="700">🔔 WAKE SINK (${esc(activeWf.trigger_combine)})</text>
+        <text x="12" y="47" fill="${cText}" font-size="13.5" font-weight="700">唤醒主 AI (System 2)</text>
+        <text x="12" y="68" fill="${cMuted}" font-size="11">${wakeHit ? '✅ 已触发唤醒信号！' : '携带 Trace 与群管授权令牌'}</text>
+      </g>
+    </g>
+  `;
+
+  svg.innerHTML = html;
+}
+
+function selectNode(id) {
+  selectedNodeId = id;
+  if (document.body.classList.contains('compact')) {
+    switchDeckTab('node');
+  } else {
+    switchWideInsp('node');
+  }
+  renderDAG();
+  renderInspectors();
+}
+
+function openWfSettings() {
+  if (document.body.classList.contains('compact')) switchDeckTab('wf');
+  else switchWideInsp('wf');
+}
+
+function buildNodeEditorHtml() {
+  if (!activeWf) return '<div class="hint">请先选择或新建一个工作流。</div>';
+  const node = (activeWf.nodes || []).find(n => n.id === selectedNodeId);
+  if (!node) return '<div class="hint">点击上方依赖树中的任意节点即可在此宽敞编辑代码或决策规则。</div>';
+
+  const otherNodes = activeWf.nodes.filter(n => n.id !== node.id);
+  const depHtml = otherNodes.map(o => {
+    const chk = (node.depends_on || []).includes(o.id);
+    return `<label class="chip-check ${chk?'checked':''}"><input type="checkbox" ${chk?'checked':''} onchange="toggleDep('${esc(node.id)}','${esc(o.id)}',this.checked)"/>${esc(o.id)}</label>`;
+  }).join('') || '<span class="hint">暂无其他节点可依赖</span>';
+
+  let specificHtml = '';
+  if (node.type === 'code') {
+    specificHtml = `
+      <div class="field form-span2">
+        <label>Python 沙箱代码追踪器（内置 event / window / upstream / re / math / json）</label>
+        <textarea class="code-ed" oninput="updateNodeCfg('code', this.value)">${esc(node.config.code || '')}</textarea>
+        <div class="hint">给 <code>result</code> 赋值布尔值，或 <code>{'passed': True, 'score': 1.0, 'reason': '...', 'data': {...}}</code>。</div>
+      </div>
+    `;
+  } else {
+    const qt = node.config.question_type || 'noul';
+    specificHtml = `
+      <div class="field"><label>决策题型</label>
+        <select onchange="updateNodeCfg('question_type', this.value);renderInspectors();renderDAG()">
+          <option value="noul" ${qt==='noul'?'selected':''}>noul (是/否概率)</option>
+          <option value="choice" ${qt==='choice'?'selected':''}>choice (多选路由)</option>
+          <option value="score" ${qt==='score'?'selected':''}>score (等级打分)</option>
+        </select>
+      </div>
+      <div class="field"><label>${qt==='score'?'过线最低分 min_score':'过线概率阈值 threshold'}</label>
+        <input type="number" step="0.05" value="${qt==='score' ? (node.config.min_score ?? 2.0) : (node.config.threshold ?? 0.8)}"
+               onchange="updateNodeCfg('${qt==='score'?'min_score':'threshold'}', Number(this.value))"/>
+      </div>
+      ${qt==='choice' ? `<div class="field form-span2"><label>命中选项 target_choices (逗号分隔)</label><input type="text" value="${esc((node.config.target_choices||[]).join(', '))}" onchange="updateNodeCfg('target_choices', splitCsv(this.value))"/></div>` : ''}
+      <div class="field form-span2"><label>决策问题 instructions</label><textarea style="min-height:62px;" oninput="updateNodeCfg('instructions', this.value);renderDAG()">${esc(node.config.instructions||'')}</textarea></div>
+      <div class="field form-span2"><label>判定标准 criteria (JSON 对象或列表)</label><textarea class="code-ed" style="min-height:84px;" onchange="updateCriteriaJson(this.value)">${esc(JSON.stringify(node.config.criteria ?? (qt==='score'?['低','中','高']:{true:'过线条件',false:'正常情况'}), null, 2))}</textarea></div>
+      <div class="field"><label>附带群聊上下文条数</label><input type="number" min="0" max="20" value="${node.config.include_context_n ?? 5}" onchange="updateNodeCfg('include_context_n', Number(this.value))"/></div>
+      <div class="field"><label>指定决策 Provider (留空用默认)</label><input type="text" value="${esc(node.config.provider_id||'')}" onchange="updateNodeCfg('provider_id', this.value)"/></div>
+      <div class="field form-span2">
+        <div class="dep-chips">
+          <label class="chip-check ${node.config.include_upstream!==false?'checked':''}"><input type="checkbox" ${node.config.include_upstream!==false?'checked':''} onchange="updateNodeCfg('include_upstream', this.checked);renderInspectors()"/> 注入上游节点结果</label>
+          <label class="chip-check ${node.config.include_images?'checked':''}"><input type="checkbox" ${node.config.include_images?'checked':''} onchange="updateNodeCfg('include_images', this.checked);renderInspectors()"/> 透传图片多模态</label>
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="form-grid">
+      <div class="field"><label>节点 ID</label><input type="text" value="${esc(node.id)}" onchange="renameNode('${esc(node.id)}', this.value)"/></div>
+      <div class="field"><label>节点类型</label>
+        <select onchange="changeNodeType('${esc(node.id)}', this.value)">
+          <option value="code" ${node.type==='code'?'selected':''}>code (代码追踪器)</option>
+          <option value="decision" ${node.type==='decision'?'selected':''}>decision (决策模型)</option>
+        </select>
+      </div>
+      <div class="field"><label>节点名称</label><input type="text" value="${esc(node.name)}" oninput="updateNodeField('name', this.value);renderDAG()"/></div>
+      <div class="field"><label>多上游逻辑门 (combine)</label>
+        <select onchange="updateNodeField('combine', this.value);renderDAG()">
+          <option value="ALL" ${node.combine==='ALL'?'selected':''}>ALL (全部上游通过)</option>
+          <option value="ANY" ${node.combine==='ANY'?'selected':''}>ANY (任一上游通过)</option>
+          <option value="NOT" ${node.combine==='NOT'?'selected':''}>NOT (上游均未通过)</option>
+        </select>
+      </div>
+      <div class="field form-span2"><label>依赖上游节点 (depends_on)</label><div class="dep-chips">${depHtml}</div></div>
+      ${specificHtml}
+      <div class="form-span2" style="display:flex;justify-content:space-between;align-items:center;padding-top:4px;">
+        <button class="danger" onclick="deleteSelectedNode()">删除此节点</button>
+        <button class="primary" onclick="saveCurrentWorkflow()">💾 保存修改</button>
+      </div>
+    </div>
+  `;
+}
+
+function buildWfSettingsHtml() {
+  if (!activeWf) return '';
+  return `
+    <div class="form-grid">
+      <div class="field"><label>工作流 ID</label><input type="text" value="${esc(activeWf.id)}" oninput="activeWf.id=this.value"/></div>
+      <div class="field"><label>归属会话 session_id (global=全局，或填具体会话/group:群号)</label><input type="text" value="${esc(activeWf.session_id||'global')}" oninput="activeWf.session_id=this.value"/></div>
+      <div class="field"><label>工作流名称</label><input type="text" value="${esc(activeWf.name)}" oninput="activeWf.name=this.value;renderDAG()"/></div>
+      <div class="field form-span2"><label>说明</label><input type="text" value="${esc(activeWf.description||'')}" oninput="activeWf.description=this.value"/></div>
+      <div class="field"><label>监听事件 (逗号分隔)</label><input type="text" value="${esc((activeWf.event_types||[]).join(', '))}" onchange="activeWf.event_types=splitCsv(this.value)"/></div>
+      <div class="field"><label>目标群号 (*=全部)</label><input type="text" value="${esc((activeWf.group_ids||[]).join(', '))}" onchange="activeWf.group_ids=splitCsv(this.value)"/></div>
+      <div class="field"><label>冷却秒数</label><input type="number" value="${activeWf.cooldown_seconds}" onchange="activeWf.cooldown_seconds=Number(this.value)"/></div>
+      <div class="field"><label>每攒 N 条评估 1 次</label><input type="number" min="1" value="${activeWf.batch_every_n||1}" onchange="activeWf.batch_every_n=Math.max(1,Number(this.value))"/></div>
+      <div class="field"><label>排除群管/主人</label>
+        <select onchange="activeWf.exclude_admins=this.value==='true'">
+          <option value="true" ${activeWf.exclude_admins?'selected':''}>是（推荐）</option>
+          <option value="false" ${!activeWf.exclude_admins?'selected':''}>否</option>
+        </select>
+      </div>
+      <div class="field"><label>终点汇聚逻辑</label>
+        <select onchange="activeWf.trigger_combine=this.value;renderDAG()">
+          <option value="ANY" ${activeWf.trigger_combine==='ANY'?'selected':''}>ANY (任一终点通过)</option>
+          <option value="ALL" ${activeWf.trigger_combine==='ALL'?'selected':''}>ALL (全部终点通过)</option>
+        </select>
+      </div>
+      <div class="field"><label>终点节点 IDs (留空自动取叶子)</label><input type="text" value="${esc((activeWf.trigger_nodes||[]).join(', '))}" onchange="activeWf.trigger_nodes=splitCsv(this.value);renderDAG()"/></div>
+      <div class="field"><label>群管工具白名单 (留空=全部)</label><input type="text" value="${esc((activeWf.allowed_admin_actions||[]).join(', '))}" onchange="activeWf.allowed_admin_actions=splitCsv(this.value)"/></div>
+      <div class="field form-span2"><label>唤醒主 AI 的行动指令 (wake_prompt)</label><textarea class="code-ed" style="min-height:86px;" oninput="activeWf.wake_prompt=this.value">${esc(activeWf.wake_prompt||'')}</textarea></div>
+      <div class="form-span2" style="display:flex;justify-content:flex-end;">
+        <button class="primary" onclick="saveCurrentWorkflow()">💾 保存工作流设置</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderInspectors() {
+  const nHtml = buildNodeEditorHtml();
+  const wHtml = buildWfSettingsHtml();
+  document.getElementById('paneDeckNode').innerHTML = nHtml;
+  document.getElementById('paneWideNode').innerHTML = nHtml;
+  document.getElementById('paneDeckWf').innerHTML = wHtml;
+  document.getElementById('paneWideWf').innerHTML = wHtml;
+}
+
+function switchDeckTab(name) {
+  deckTab = name;
+  const map = { node:'Node', sim:'Sim', wf:'Wf', traces:'Traces', sing:'Sing', json:'Json' };
+  for (const [k, suf] of Object.entries(map)) {
+    const t = document.getElementById('tabDeck' + suf);
+    const p = document.getElementById('paneDeck' + suf);
+    if (t) t.classList.toggle('active', k === name);
+    if (p) p.style.display = k === name ? '' : 'none';
+  }
+  if (name === 'sing') loadSingularity();
+  document.getElementById('workdeck').classList.remove('minimized');
+  document.getElementById('btnToggleDeck').textContent = '▾';
+  if (name === 'json') syncRawJson();
+}
+
+function switchWideInsp(name) {
+  document.getElementById('tabWideNode').classList.toggle('active', name==='node');
+  document.getElementById('tabWideWf').classList.toggle('active', name==='wf');
+  document.getElementById('paneWideNode').style.display = name==='node' ? '' : 'none';
+  document.getElementById('paneWideWf').style.display = name==='wf' ? '' : 'none';
+}
+
+function updateNodeField(k, v) {
+  const n = activeWf?.nodes.find(x => x.id === selectedNodeId);
+  if (n) { n[k] = v; syncRawJson(); }
+}
+function updateNodeCfg(k, v) {
+  const n = activeWf?.nodes.find(x => x.id === selectedNodeId);
+  if (n) { n.config[k] = v; syncRawJson(); }
+}
+function updateCriteriaJson(str) {
+  try { updateNodeCfg('criteria', JSON.parse(str)); }
+  catch (e) { toast('criteria JSON 格式错误: ' + e.message, true); }
+}
+function renameNode(oldId, newId) {
+  newId = newId.trim();
+  if (!newId || newId === oldId) return;
+  if (activeWf.nodes.some(n => n.id === newId)) return toast('节点 ID 已存在', true);
+  activeWf.nodes.forEach(n => {
+    if (n.id === oldId) n.id = newId;
+    n.depends_on = (n.depends_on || []).map(d => d === oldId ? newId : d);
+  });
+  activeWf.trigger_nodes = (activeWf.trigger_nodes || []).map(t => t === oldId ? newId : t);
+  selectedNodeId = newId;
+  renderDAG(); renderInspectors(); syncRawJson();
+}
+function changeNodeType(id, newType) {
+  const n = activeWf.nodes.find(x => x.id === id);
+  if (!n || n.type === newType) return;
+  n.type = newType;
+  n.config = newType === 'code'
+    ? { code: "result = {'passed': True, 'reason': 'ok'}" }
+    : { question_type: 'noul', threshold: 0.8, instructions: '请判断是否满足条件', criteria: {true: '满足', false: '不满足'}, include_context_n: 5, include_upstream: true };
+  renderDAG(); renderInspectors(); syncRawJson();
+}
+function toggleDep(nodeId, depId, checked) {
+  const n = activeWf.nodes.find(x => x.id === nodeId);
+  if (!n) return;
+  const set = new Set(n.depends_on || []);
+  if (checked) set.add(depId); else set.delete(depId);
+  n.depends_on = [...set];
+  renderDAG(true); renderInspectors(); syncRawJson();
+}
+function addNode(type) {
+  if (!activeWf) return;
+  const idx = activeWf.nodes.length + 1;
+  const id = (type === 'code' ? 'code_' : 'dec_') + idx;
+  const deps = selectedNodeId ? [selectedNodeId] : [];
+  activeWf.nodes.push({
+    id,
+    name: type === 'code' ? `代码节点 ${idx}` : `决策节点 ${idx}`,
+    type,
+    depends_on: deps,
+    combine: 'ALL',
+    config: type === 'code'
+      ? { code: "result = {'passed': len(event.get('text','')) > 0, 'reason': '自定义代码过滤'}" }
+      : { question_type: 'noul', threshold: 0.8, instructions: '这条事件是否满足关注条件？', criteria: {true: '满足条件', false: '普通无关内容'}, include_context_n: 5, include_upstream: true },
+  });
+  selectedNodeId = id;
+  renderDAG(true); renderInspectors(); syncRawJson();
+}
+function deleteSelectedNode() {
+  if (!activeWf || !selectedNodeId) return;
+  activeWf.nodes = activeWf.nodes.filter(n => n.id !== selectedNodeId);
+  activeWf.nodes.forEach(n => n.depends_on = (n.depends_on || []).filter(d => d !== selectedNodeId));
+  activeWf.trigger_nodes = (activeWf.trigger_nodes || []).filter(t => t !== selectedNodeId);
+  selectedNodeId = activeWf.nodes[0]?.id || null;
+  renderDAG(true); renderInspectors(); syncRawJson();
+}
+function createBlankWorkflow() {
+  const id = 'wf_custom_' + Math.floor(Date.now() / 1000 % 10000);
+  activeWf = {
+    id, name: '新建追踪工作流', description: '自定义代码 + 决策依赖树',
+    session_id: (sessionFilter && sessionFilter !== 'all') ? sessionFilter : 'global',
+    enabled: false, event_types: ['message.group'], group_ids: ['*'],
+    exclude_admins: true, cooldown_seconds: 15, cooldown_scope: 'group',
+    batch_every_n: 1, wake_main_ai: true, wake_prompt: '请根据追踪证据决定如何处理。',
+    allowed_admin_actions: [], trigger_nodes: [], trigger_combine: 'ANY',
+    nodes: [
+      { id: 'code_1', name: '代码粗筛', type: 'code', depends_on: [], combine: 'ALL', config: { code: "result = {'passed': len(event.get('text','')) >= 5, 'reason': '长度达标'}" } },
+      { id: 'dec_1', name: '决策精判', type: 'decision', depends_on: ['code_1'], combine: 'ALL', config: { question_type: 'noul', threshold: 0.85, instructions: '该消息是否需要唤醒主 AI 处理？', criteria: {true:'需要处理', false:'正常忽略'}, include_context_n: 5, include_upstream: true } }
+    ]
+  };
+  selectedNodeId = 'code_1';
+  activeTrace = null;
+  renderDAG(true); renderInspectors(); syncRawJson();
+  toast('已创建草稿，请点击右上角「💾 保存」');
+}
+
+async function saveCurrentWorkflow() {
+  if (!activeWf) return;
+  try {
+    await api('/api/workflows', { method: 'POST', body: JSON.stringify(activeWf) });
+    toast(`工作流 ${activeWf.id} 校验通过并已保存！`);
+    await refreshAll();
+  } catch (e) { toast('保存失败: ' + e.message, true); }
+}
+
+async function deleteCurrentWorkflow() {
+  if (!activeWf) return;
+  if (!confirm(`确定删除工作流 ${activeWf.name} (${activeWf.id})？`)) return;
+  try {
+    await api(`/api/workflows/${encodeURIComponent(activeWf.id)}`, { method: 'DELETE' });
+    toast('已删除');
+    activeWf = null;
+    await refreshAll();
+  } catch (e) { toast(e.message, true); }
+}
+
+async function runDryRun() {
+  if (!activeWf) return;
+  const btn = document.getElementById('btnDryRun');
+  btn.disabled = true; btn.textContent = '⏳ 试跑中...';
+  try {
+    const payload = {
+      workflow: activeWf,
+      event: {
+        event_type: document.getElementById('simEventType').value,
+        group_id: document.getElementById('simGroupId').value,
+        user_id: document.getElementById('simUserId').value,
+        text: document.getElementById('simText').value,
+      }
+    };
+    const res = await api(`/api/workflows/${encodeURIComponent(activeWf.id)}/dry_run`, {
+      method: 'POST', body: JSON.stringify(payload)
+    });
+    activeTrace = res.trace;
+    renderDAG();
+    document.getElementById('simOutput').textContent = JSON.stringify({
+      triggered: activeTrace.triggered,
+      total_elapsed_ms: activeTrace.total_elapsed_ms,
+      decision_api_calls: activeTrace.decision_api_calls,
+      node_results: activeTrace.node_results
+    }, null, 2);
+    toast(activeTrace.triggered ? '✅ 命中过线！已点亮 DAG 路径' : 'ℹ️ 未过线（已标记剪枝/未通过）');
+    const tr = await api('/api/traces?limit=40');
+    traces = tr.traces || [];
+    renderTraces();
+  } catch (e) {
+    document.getElementById('simOutput').textContent = 'Dry-Run 错误: ' + e.message;
+    toast('Dry-Run 失败: ' + e.message, true);
+  } finally {
+    btn.disabled = false; btn.textContent = '▶ Dry-Run 试跑';
+  }
+}
+
+function renderTraces() {
+  const box = document.getElementById('traceList');
+  if (!traces.length) {
+    box.innerHTML = '<div class="hint">暂无执行轨迹记录。</div>';
+    return;
+  }
+  box.innerHTML = traces.map((t, idx) => {
+    const dt = new Date(t.timestamp * 1000).toLocaleTimeString();
+    return `
+      <div class="trace-row" onclick="replayTrace(${idx})">
+        <div style="min-width:0;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <strong>${esc(t.workflow_name)}</strong>
+            <span class="pill ${t.triggered ? 'ok' : ''}">${t.triggered ? 'TRIGGERED' : 'PASSIVE'}</span>
+            ${t.dry_run ? '<span class="pill">DRY-RUN</span>' : ''}
+          </div>
+          <div class="hint">${dt} · ${esc(t.event_summary?.event_type||'')} · 群 ${esc(t.event_summary?.group_id||'')} · ${esc(clip(t.event_summary?.text||'', 52))}</div>
+        </div>
+        <div style="text-align:right;white-space:nowrap;flex-shrink:0;">
+          <div style="font-weight:600;">${t.total_elapsed_ms} ms</div>
+          <div class="hint">决策调用: ${t.decision_api_calls}</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function replayTrace(idx) {
+  const t = traces[idx];
+  if (!t) return;
+  if (!activeWf || activeWf.id !== t.workflow_id) {
+    const found = workflows.find(w => w.id === t.workflow_id);
+    if (found) activeWf = structuredClone(found);
+  }
+  activeTrace = t;
+  renderWorkflowSelectors();
+  renderDAG();
+  toast('已在画布回放轨迹 ' + t.trace_id);
+}
+
+function clearTraceHighlight() { activeTrace = null; renderDAG(); }
+function syncRawJson() {
+  const el = document.getElementById('rawJsonEditor');
+  if (el && activeWf) el.value = JSON.stringify(activeWf, null, 2);
+}
+function applyRawJson() {
+  try {
+    activeWf = JSON.parse(document.getElementById('rawJsonEditor').value);
+    selectedNodeId = activeWf.nodes?.[0]?.id || null;
+    renderDAG(true); renderInspectors();
+    toast('已应用 JSON，记得点击保存');
+  } catch (e) { toast('JSON 无效: ' + e.message, true); }
+}
+function splitCsv(s) { return String(s||'').split(',').map(x=>x.trim()).filter(Boolean); }
+function clip(s, n) { s = String(s||''); return s.length > n ? s.slice(0, n-1) + '…' : s; }
+function clipVis(s, maxUnits) {
+  s = String(s || '');
+  let w = 0, out = '';
+  for (const ch of s) {
+    const cw = ch.charCodeAt(0) > 255 ? 1.85 : 1.0;
+    if (w + cw > maxUnits - 1) return out + '…';
+    w += cw; out += ch;
+  }
+  return out;
+}
+function esc(s) { return String(s||'').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+(function initHSplitter() {
+  const bar = document.getElementById('hSplitter');
+  const deck = document.getElementById('workdeck');
+  const stage = deck.parentElement;
+  let dragging = false;
+  bar.addEventListener('mousedown', () => { dragging = true; bar.classList.add('dragging'); document.body.style.cursor = 'row-resize'; });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const rect = stage.getBoundingClientRect();
+    const h = Math.max(120, Math.min(rect.height - 160, rect.bottom - e.clientY));
+    deck.classList.remove('minimized');
+    deck.style.flex = `0 0 ${h}px`;
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false; bar.classList.remove('dragging'); document.body.style.cursor = '';
+  });
+})();
+
+(function initVSplitter() {
+  const bar = document.getElementById('vSplitter');
+  const insp = document.getElementById('rightInspector');
+  let dragging = false;
+  bar.addEventListener('mousedown', () => { dragging = true; bar.classList.add('dragging'); document.body.style.cursor = 'col-resize'; });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const w = Math.max(280, Math.min(560, window.innerWidth - e.clientX));
+    insp.style.width = w + 'px';
+  });
+  window.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false; bar.classList.remove('dragging'); document.body.style.cursor = '';
+  });
+})();
+
+(function initSvgPanZoom() {
+  const svg = document.getElementById('dagSvg');
+  svg.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoomCanvas(e.deltaY < 0 ? 1.12 : 0.89);
+  }, { passive: false });
+  svg.addEventListener('mousedown', e => {
+    if (e.target.closest('.node-group')) return;
+    isPanning = true;
+    panStart = { x: e.clientX, y: e.clientY, vx: vb.x, vy: vb.y };
+  });
+  window.addEventListener('mousemove', e => {
+    if (!isPanning || !panStart) return;
+    const rect = svg.getBoundingClientRect();
+    const dx = (e.clientX - panStart.x) * (vb.w / Math.max(1, rect.width));
+    const dy = (e.clientY - panStart.y) * (vb.h / Math.max(1, rect.height));
+    vb.x = panStart.vx - dx;
+    vb.y = panStart.vy - dy;
+    applySvgViewBox();
+  });
+  window.addEventListener('mouseup', () => { isPanning = false; panStart = null; });
+})();
+
+async function loadSingularity() {
+  try {
+    const r = await fetch('/api/singularity');
+    const d = await r.json();
+    if (!d.ok) return;
+    const cfg = d.config || {};
+    const el = id => document.getElementById(id);
+    if (el('singLexicon')) el('singLexicon').value = (cfg.lexicon || []).join(', ');
+    if (el('singTau')) el('singTau').value = cfg.decay_tau_seconds ?? 240;
+    if (el('singLexBoost')) el('singLexBoost').value = cfg.lexicon_boost ?? 0.62;
+    if (el('singDP')) el('singDP').value = cfg.dormant_perceptual_threshold ?? 0.36;
+    if (el('singAP')) el('singAP').value = cfg.active_perceptual_threshold ?? 0.06;
+    if (el('singDC')) el('singDC').value = cfg.dormant_comprehension_threshold ?? 0.80;
+    if (el('singAC')) el('singAC').value = cfg.active_comprehension_threshold ?? 0.48;
+    renderSingularityChart(cfg, d.points || []);
+    const sessBox = el('singSessions');
+    if (sessBox) {
+      const sess = d.sessions || [];
+      if (!sess.length) {
+        sessBox.innerHTML = '<span style="color:var(--muted)">暂无会话活性记录（群聊收到消息后自动出现）</span>';
+      } else {
+        sessBox.innerHTML = sess.slice(0, 8).map(s => {
+          const badge = s.state === 'active' ? '🟢 活性' : (s.state === 'warm' ? '🟡 温态' : '⚪ 惰性');
+          const dt = s.seconds_since_active == null ? '未激活' : `${s.seconds_since_active}s前`;
+          return `<div style="display:flex;justify-content:space-between;padding:3px 6px;border:1px solid var(--border);border-radius:5px;">
+            <span><b>${badge}</b> ${esc(s.session_id)} (A=${Number(s.activity).toFixed(2)}, ${dt})</span>
+            <span style="color:var(--muted)">感知≥${Number(s.perceptual_threshold).toFixed(2)} · 理解≥${Number(s.comprehension_threshold).toFixed(2)}</span>
+          </div>`;
+        }).join('');
+      }
+    }
+  } catch (e) { console.error(e); }
+}
+
+function renderSingularityChart(cfg, points) {
+  const svg = document.getElementById('singularitySvg');
+  if (!svg) return;
+  const padL = 38, padR = 14, padT = 14, padB = 28;
+  const W = 360 - padL - padR, H = 240 - padT - padB;
+  const sx = x => padL + Math.max(0, Math.min(1, x)) * W;
+  const sy = y => padT + (1 - Math.max(0, Math.min(1, y))) * H;
+  const dp = cfg.dormant_perceptual_threshold ?? 0.36;
+  const ap = cfg.active_perceptual_threshold ?? 0.06;
+  const dc = cfg.dormant_comprehension_threshold ?? 0.80;
+  const ac = cfg.active_comprehension_threshold ?? 0.48;
+  let h = '';
+  // Active activation zone (greenish) & Dormant activation zone (stronger green)
+  h += `<rect x="${sx(ap)}" y="${sy(1)}" width="${sx(1)-sx(ap)}" height="${sy(ac)-sy(1)}" fill="rgba(16,185,129,0.09)" />`;
+  h += `<rect x="${sx(dp)}" y="${sy(1)}" width="${sx(1)-sx(dp)}" height="${sy(dc)-sy(1)}" fill="rgba(16,185,129,0.16)" />`;
+  // Axes & grid
+  for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+    h += `<line x1="${sx(v)}" y1="${sy(0)}" x2="${sx(v)}" y2="${sy(1)}" stroke="var(--border)" stroke-opacity="0.45" />`;
+    h += `<line x1="${sx(0)}" y1="${sy(v)}" x2="${sx(1)}" y2="${sy(v)}" stroke="var(--border)" stroke-opacity="0.45" />`;
+    h += `<text x="${sx(v)}" y="226" font-size="9" text-anchor="middle" fill="var(--muted)">${v}</text>`;
+    h += `<text x="32" y="${sy(v)+3}" font-size="9" text-anchor="end" fill="var(--muted)">${v}</text>`;
+  }
+  // Dynamic threshold lines (Active dashed green, Dormant dashed orange)
+  h += `<line x1="${sx(ap)}" y1="${sy(0)}" x2="${sx(ap)}" y2="${sy(1)}" stroke="#10b981" stroke-dasharray="3,3" stroke-width="1.2" />`;
+  h += `<line x1="${sx(0)}" y1="${sy(ac)}" x2="${sx(1)}" y2="${sy(ac)}" stroke="#10b981" stroke-dasharray="3,3" stroke-width="1.2" />`;
+  h += `<line x1="${sx(dp)}" y1="${sy(0)}" x2="${sx(dp)}" y2="${sy(1)}" stroke="#f59e0b" stroke-dasharray="4,3" stroke-width="1.3" />`;
+  h += `<line x1="${sx(0)}" y1="${sy(dc)}" x2="${sx(1)}" y2="${sy(dc)}" stroke="#f59e0b" stroke-dasharray="4,3" stroke-width="1.3" />`;
+  h += `<text x="${sx(0.5)}" y="238" font-size="10" text-anchor="middle" fill="var(--muted)">X 感知奇异值 (程序)</text>`;
+  h += `<text x="11" y="${sy(0.5)}" font-size="10" text-anchor="middle" fill="var(--muted)" transform="rotate(-90 11 ${sy(0.5)})">Y 理解奇异值 (决策)</text>`;
+  const colors = { direct_wake:'#8b5cf6', activated:'#10b981', decision_silent:'#f59e0b', perceptual_silent:'#94a3b8' };
+  for (const p of points.slice(0, 120)) {
+    const px = sx(p.perceptual_score ?? 0);
+    const py = sy(p.comprehension_score != null ? p.comprehension_score : 0.02);
+    const c = colors[p.outcome] || '#94a3b8';
+    const tip = `[${p.outcome}] ${p.sender_name}: ${p.text} | 感知=${p.perceptual_score} 理解=${p.comprehension_score ?? '未进决策'} 态=${p.state}(A=${p.activity}) 词表=${(p.lexicon_hits||[]).join(',')}`;
+    h += `<circle cx="${px}" cy="${py}" r="4" fill="${c}" fill-opacity="0.88" stroke="#fff" stroke-width="0.8"><title>${esc(tip)}</title></circle>`;
+  }
+  svg.innerHTML = h;
+}
+
+async function saveSingularityConfig() {
+  const payload = {
+    lexicon: document.getElementById('singLexicon').value,
+    decay_tau_seconds: parseFloat(document.getElementById('singTau').value),
+    lexicon_boost: parseFloat(document.getElementById('singLexBoost').value),
+    dormant_perceptual_threshold: parseFloat(document.getElementById('singDP').value),
+    active_perceptual_threshold: parseFloat(document.getElementById('singAP').value),
+    dormant_comprehension_threshold: parseFloat(document.getElementById('singDC').value),
+    active_comprehension_threshold: parseFloat(document.getElementById('singAC').value),
+  };
+  const r = await fetch('/api/singularity/config', {
+    method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload)
+  });
+  const d = await r.json();
+  if (d.ok) { showToast('奇异值坐标系与活性参数已保存并生效'); loadSingularity(); }
+  else showToast('保存失败: ' + (d.error || ''), true);
+}
+
+window.addEventListener('resize', applyResponsiveMode);
+applyResponsiveMode();
+refreshAll();
+</script>
+</body>
+</html>

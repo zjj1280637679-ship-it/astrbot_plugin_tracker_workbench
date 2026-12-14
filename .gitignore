@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+data/
+views/dashboard/local_config.js
+.DS_Store
+Thumbs.db

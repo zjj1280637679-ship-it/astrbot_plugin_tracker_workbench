@@ -1,0 +1,87 @@
+{
+  "enable_web_workbench": {
+    "description": "是否随 AstrBot 启动本地 Web 可视化工作流工作台（默认 http://127.0.0.1:8120）",
+    "type": "bool",
+    "default": true
+  },
+  "web_host": {
+    "description": "本地 Web 工作台监听地址（强烈建议保持 127.0.0.1 仅本机访问）",
+    "type": "string",
+    "default": "127.0.0.1"
+  },
+  "web_port": {
+    "description": "本地 Web 工作台端口（默认 8120，避免与 AstrBot 6185 / TimesFM 8100 冲突）",
+    "type": "int",
+    "default": 8120
+  },
+  "default_decision_provider_id": {
+    "description": "决策节点默认使用的决策模型 Provider ID（留空使用 AstrBot 当前默认决策模型，如 google_gemini_decision）",
+    "type": "string",
+    "default": ""
+  },
+  "enable_auto_wake_main_ai": {
+    "description": "工作流过线触发时是否自动唤醒主 AI (context.tool_loop_agent) 执行工具处理",
+    "type": "bool",
+    "default": true
+  },
+  "allow_main_ai_reply_in_group": {
+    "description": "被哨兵唤醒的主 AI 处理完毕后，若输出了非空文本，是否允许直接发送到对应群聊（关闭时主 AI 仅通过工具如 qq_notify_owner / 群管工具动作，不在群里公开发言）",
+    "type": "bool",
+    "default": false
+  },
+  "trust_mode_allow_http": {
+    "description": "信任模式：是否允许代码追踪器调用 http_post_json(url, payload)（例如直接请求本机 http://127.0.0.1:8100/v1/forecast 的 TimesFM-3）",
+    "type": "bool",
+    "default": false
+  },
+  "code_node_timeout_ms": {
+    "description": "单个代码追踪器节点执行软超时阈值（毫秒，仅用于告警与保护）",
+    "type": "int",
+    "default": 500
+  },
+  "max_main_ai_steps": {
+    "description": "哨兵唤醒主 AI 后允许的最大工具调用步数",
+    "type": "int",
+    "default": 8
+  },
+  "max_concurrent_live_evals": {
+    "description": "全局实时 DAG 评估排队并发上限（平滑背压，不静默丢弃）",
+    "type": "int",
+    "default": 8
+  },
+  "max_concurrent_wakes": {
+    "description": "全局主 AI 哨兵唤醒排队并发上限（平滑背压，不静默丢弃）",
+    "type": "int",
+    "default": 4
+  },
+  "decision_calls_advisory_per_min": {
+    "description": "每分钟决策调用遥测提示参考线（仅产生客观提示，绝不越权强行熔断模型判断）",
+    "type": "int",
+    "default": 60
+  },
+  "enable_auto_followup_watch": {
+    "description": "群聊对话结束后是否自动挂载限时决策模型（未 @ AI 但继续对话或讨论到 AI 时唤醒，由主 AI 自决沉默或回复）",
+    "type": "bool",
+    "default": true
+  },
+  "followup_watch_ttl_seconds": {
+    "description": "对话结束后自动续聊决策监听的持续时长（秒，默认 300 秒 / 5 分钟，每次 AI 发言自动续期）",
+    "type": "int",
+    "default": 300
+  },
+  "followup_watch_threshold": {
+    "description": "对话后续聊/提及决策模型唤醒阈值（0.50~0.98，默认 0.72；越高越保守）",
+    "type": "float",
+    "default": 0.72
+  },
+  "followup_watch_exclude_admins": {
+    "description": "对话后自动续聊监听是否跳过管理员发言（默认 false 方便管理员忘 @ 时顺畅续聊；AI 主动挂起的限时追踪始终默认跳过管理员）",
+    "type": "bool",
+    "default": false
+  },
+  "takeover_wake_pipeline": {
+    "description": "【统一事件追踪激活总闸】关闭 AstrBot 硬编码的 @/前缀/私聊自动激活管线，完全改由工作台内可随意修改、开关与叠加的 chat_pipeline 事件追踪工作流统一控制激活、沉默与交谈",
+    "type": "bool",
+    "default": true
+  }
+}

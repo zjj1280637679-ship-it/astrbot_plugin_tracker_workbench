@@ -1,0 +1,10 @@
+{
+  "metadata": {
+    "display_name": "事件追踪 DAG 工作台"
+  },
+  "views": {
+    "dashboard": {
+      "title": "事件追踪 DAG 工作台"
+    }
+  }
+}
