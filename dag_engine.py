@@ -1625,6 +1625,25 @@ class SingularityController:
             or packet.get("has_wake_prefix")
             or packet.get("raw_astrbot_wake")
         )
+        # Detect pure animated stickers ([CQ:image,summary=[动画表情],...] / &#91;动画表情&#93;) and explicit @other mentions
+        is_pure_sticker = bool(
+            not txt
+            and packet.get("images")
+            and not packet.get("videos")
+            and not packet.get("files")
+            and not packet.get("urls")
+            and ("动画表情" in raw_txt or "mface" in raw_txt or "sub_type=1" in raw_txt or "subType=1" in raw_txt)
+        )
+        # Explicit @other (e.g. "@某人(123456) ...") when NOT @bot: clearly addressed to another human
+        at_other_only = bool(
+            not is_direct
+            and (
+                bool(re.search(r"@[^\s@]{1,40}\(\d{5,12}\)", txt))
+                or (bool(re.search(r"\[CQ:at,qq=\d+", raw_txt)) and not packet.get("is_at_self"))
+            )
+        )
+        txt_no_at = re.sub(r"@[^\s@]{1,40}\(\d{5,12}\)", "", txt).strip() if at_other_only else txt
+
         signals: list[str] = []
         score = 0.0
         if is_direct:
@@ -1635,19 +1654,21 @@ class SingularityController:
                 s_lex = min(0.60, 0.36 + 0.12 * (len(hits) - 1))
                 score += s_lex
                 signals.append(f"词表命中({','.join(hits[:3])}:+{s_lex:.2f})")
-            if any(q in txt for q in _QUESTION_CUES):
+            if any(q in txt_no_at for q in _QUESTION_CUES):
                 score += 0.16
                 signals.append("疑问求助(+0.16)")
-            if packet.get("images") or packet.get("videos") or packet.get("files") or packet.get("urls"):
+            if (packet.get("images") or packet.get("videos") or packet.get("files") or packet.get("urls")) and not is_pure_sticker:
                 score += 0.16
                 signals.append("多媒体/链接(+0.16)")
-            if any(p in txt for p in _SECOND_PERSON_CUES):
+            elif is_pure_sticker:
+                signals.append("纯动画表情降噪(+0.00)")
+            if not at_other_only and any(p in txt_no_at for p in _SECOND_PERSON_CUES):
                 score += 0.12
                 signals.append("第二人称指代(+0.12)")
-            if len(txt) >= 40:
+            if len(txt_no_at) >= 40:
                 score += 0.14
                 signals.append("长文本密度(+0.14)")
-            elif len(txt) >= 15:
+            elif len(txt_no_at) >= 15:
                 score += 0.08
                 signals.append("中文本密度(+0.08)")
             if sid:
@@ -1658,10 +1679,14 @@ class SingularityController:
                 if len(recent_15s) >= 4:
                     score += 0.06
                     signals.append("群聊高热脉冲(+0.06)")
-            # Active conversational continuity floor: when already active, short replies ("然后呢"/"展开说说") clear perceptual gate smoothly
-            if st["state"] == "active" and (len(txt) >= 2 or packet.get("images")):
+            # Active conversational continuity floor: short human replies ("然后呢"/"展开说说") clear perceptual gate smoothly
+            # (skip pure stickers and messages explicitly @-mentioning someone else unless a lexicon hit occurred)
+            if st["state"] == "active" and not is_pure_sticker and (not at_other_only or hits) and (len(txt_no_at) >= 2 or packet.get("images")):
                 score += 0.10
                 signals.append("活性连续对话(+0.10)")
+            if at_other_only and not hits:
+                score = max(0.0, score - 0.14)
+                signals.append("明确@他人降噪(-0.14)")
 
         perceptual_score = round(min(1.0, score), 4)
         # 决策评估节流冷却检查（无论上次决策是激活还是静默均生效，彻底杜绝热群干烧）
