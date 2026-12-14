@@ -198,7 +198,7 @@ class TestTrackerWorkbench(unittest.TestCase):
                         async with sess.get("http://127.0.0.1:18129/") as r:
                             self.assertEqual(r.status, 200)
                             html = await r.text()
-                            self.assertIn("事件追踪 DAG 工作流工作台", html)
+                            self.assertIn("读空气工作台", html)
                         async with sess.get("http://127.0.0.1:18129/api/workflows") as r:
                             d = await r.json()
                             self.assertTrue(d["ok"])
@@ -587,7 +587,7 @@ class TestTrackerWorkbench(unittest.TestCase):
                 self.decision = dec
 
             def get_config(self) -> dict[str, Any]:
-                return {"admins_id": ["100000002"], "wake_prefix": ["/", "羊魔"]}
+                return {"admins_id": ["100000002"], "wake_prefix": ["/", "机器人"]}
 
         async def run():
             with tempfile.TemporaryDirectory() as td:
@@ -835,9 +835,9 @@ class TestTrackerWorkbench(unittest.TestCase):
                 await plugin.on_any_event(ev_at2)
                 self.assertFalse(ev_at2.is_at_or_wake_command)
 
-                # 3. 无 @ 群聊经 wf_ambient_decision_valve 异常值坐标系激活（命中词表“羊魔”+“骂”，FakeDecisionService 返回 0.94 >= 动态理解门槛）
+                # 3. 无 @ 群聊经 wf_ambient_decision_valve 异常值坐标系激活（命中通用词表“机器人”+“帮我查”+问句，FakeDecisionService 返回 0.94 >= 动态理解门槛）
                 plugin.engine.workflows["wf_direct_activation"].enabled = True
-                ev_amb = _TakeoverEvent("羊魔刚被人骂了快来看看")
+                ev_amb = _TakeoverEvent("机器人刚被人骂了快来看看")
                 await plugin.on_any_event(ev_amb)
                 self.assertTrue(ev_amb.is_at_or_wake_command)
                 self.assertEqual(len(dec.calls), 1)
@@ -881,12 +881,12 @@ class TestTrackerWorkbench(unittest.TestCase):
                 "event_type": "message.group",
                 "group_id": "90001",
                 "user_id": "101",
-                "text": "羊魔帮我看看这个",
+                "text": "机器人帮我看看这个",
                 "timestamp": t0 + 1.0,
             }
             info_lex = eng.singularity.evaluate_perception(pkt_lex, eng.window, commit=True)
             self.assertEqual(info_lex["state"], "active")
-            self.assertIn("羊魔", info_lex["lexicon_hits"])
+            self.assertIn("机器人", info_lex["lexicon_hits"])
             self.assertTrue(info_lex["perceptual_passed"])
             self.assertLess(info_lex["perceptual_threshold"], 0.25)
             self.assertLess(info_lex["comprehension_threshold"], 0.65)
@@ -1018,6 +1018,125 @@ class TestTrackerWorkbench(unittest.TestCase):
 
         asyncio.run(run())
         print("  [PASS] 13. 热群防干烧加固（惰性门槛0.45 + 评估节流冷却20s + 误触词表立即降温回落惰性）通过")
+
+    def test_14_open_engine_decoupling_and_negative_freedom(self) -> None:
+        from types import SimpleNamespace
+        from astrbot.core.agent.tool import ToolSet
+        from astrbot_plugin_tracker_workbench.main import TrackerWorkbenchPlugin, _is_silence_reply
+
+        self.assertTrue(_is_silence_reply("[SILENCE]"))
+        self.assertTrue(_is_silence_reply("  [NO_REPLY] "))
+        self.assertFalse(_is_silence_reply("正常群聊回复文本"))
+
+        async def run():
+            with tempfile.TemporaryDirectory() as td:
+                tool_objs = [
+                    SimpleNamespace(name=n, description=n, parameters={})
+                    for n in ("agent_guild", "web_image_search", "qq_admin_actions", "qq_group_inspect", "qq_group_governance")
+                ]
+                full_ts = ToolSet()
+                for t in tool_objs:
+                    full_ts.add_tool(t)
+                ctx = SimpleNamespace(
+                    decision=None,
+                    get_config=lambda: {"admins_id": ["100000002"]},
+                    get_llm_tool_manager=lambda: SimpleNamespace(get_full_tool_set=lambda: full_ts),
+                )
+                plugin = TrackerWorkbenchPlugin(
+                    ctx,
+                    {"enable_web_workbench": False, "takeover_wake_pipeline": True, "allow_main_ai_reply_in_group": False},
+                )
+                plugin.engine = TrackerWorkflowEngine(storage_dir=Path(td))
+                plugin.engine.ensure_unified_activation_workflows()
+
+                # 1. Starter never overwrites user-edited code node even if marker removed
+                wf_amb = plugin.engine.workflows["wf_ambient_decision_valve"]
+                wf_amb.nodes[0].config["code"] = "result = {'passed': True, 'reason': 'custom_user_code'}"
+                plugin.engine._save_workflows()
+                marker = Path(td) / ".unified_activation_seeded_v3"
+                if marker.exists():
+                    marker.unlink()
+                plugin.engine.ensure_unified_activation_workflows()
+                self.assertIn("custom_user_code", plugin.engine.workflows["wf_ambient_decision_valve"].nodes[0].config["code"])
+
+                # 2. Scoped tools respect allowed_tools without forcing QQ admin tools
+                wf_creative = WorkflowSpec.from_dict({
+                    "id": "wf_creative",
+                    "name": "创意画图触发",
+                    "wake_mode": "sentinel",
+                    "allowed_tools": ["agent_guild"],
+                    "trigger_nodes": ["n1"],
+                    "nodes": [{"id": "n1", "type": "code", "config": {"code": "result = True"}}],
+                })
+                scoped = plugin._build_scoped_wake_tools(wf_creative)
+                self.assertEqual([t.name for t in scoped.tools], ["agent_guild"])
+
+                # Wildcard '*' opens all tools
+                wf_all = WorkflowSpec.from_dict({
+                    "id": "wf_all",
+                    "name": "全工具开放",
+                    "wake_mode": "sentinel",
+                    "allowed_tools": ["*"],
+                    "trigger_nodes": ["n1"],
+                    "nodes": [{"id": "n1", "type": "code", "config": {"code": "result = True"}}],
+                })
+                scoped_all = plugin._build_scoped_wake_tools(wf_all)
+                self.assertEqual(len(scoped_all.tools), 5)
+
+                # 3. Deleting ALL starter workflows and adding a pure custom chat_pipeline workflow STILL engages takeover gate
+                plugin.engine.workflows.clear()
+                plugin.engine.upsert_workflow({
+                    "id": "wf_my_custom_gate",
+                    "name": "用户自定义对话唤醒",
+                    "source": "user_custom",
+                    "enabled": True,
+                    "wake_mode": "chat_pipeline",
+                    "event_types": ["message.group"],
+                    "group_ids": ["*"],
+                    "wake_main_ai": True,
+                    "wake_prompt": "若只是口头禅请输出 [SILENCE]",
+                    "trigger_nodes": ["c1"],
+                    "nodes": [{"id": "c1", "type": "code", "config": {"code": "result = '芝麻开门' in event.get('text','')"}}],
+                })
+
+                class _Ev:
+                    def __init__(self, txt: str, woken: bool = False):
+                        self.message_str = txt
+                        self.is_at_or_wake_command = woken
+                        self.is_wake = woken
+                        self._ex: dict[str, Any] = {}
+                        self.unified_msg_origin = "aiocqhttp:GroupMessage:95001"
+                        self.message_obj = SimpleNamespace(
+                            self_id="100000001",
+                            message=[],
+                            raw_message={"post_type": "message", "user_id": 3001, "self_id": 100000001, "group_id": 95001},
+                            message_id="m9",
+                            message_str=txt,
+                        )
+                        self._txt = txt
+                    def is_private_chat(self): return False
+                    def get_group_id(self): return "95001"
+                    def get_sender_id(self): return "3001"
+                    def get_sender_name(self): return "tester"
+                    def get_message_str(self): return self._txt
+                    def get_platform_name(self): return "aiocqhttp"
+                    def is_admin(self): return False
+                    def get_extra(self, k, d=None): return self._ex.get(k, d)
+                    def set_extra(self, k, v): self._ex[k] = v
+
+                # Unmatched @ gets suppressed by custom chat_pipeline takeover gate!
+                ev_suppress = _Ev("普通消息", woken=True)
+                await plugin.on_any_event(ev_suppress)
+                self.assertFalse(ev_suppress.is_at_or_wake_command)
+
+                # Matched custom trigger wakes with negative-freedom hint!
+                ev_hit = _Ev("芝麻开门")
+                await plugin.on_any_event(ev_hit)
+                self.assertTrue(ev_hit.is_at_or_wake_command)
+                self.assertTrue(bool(ev_hit.get_extra("tracker_chat_wake")))
+
+        asyncio.run(run())
+        print("  [PASS] 14. 开放生成引擎解耦（自定义chat_pipeline总闸 + 不覆盖魔改代码 + 通用allowed_tools + 哨兵[SILENCE]拦截）通过")
 
 
 if __name__ == "__main__":

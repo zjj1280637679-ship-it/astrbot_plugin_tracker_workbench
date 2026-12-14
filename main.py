@@ -30,6 +30,15 @@ from .web_workbench import TrackerWebWorkbench
 SILENCE_TOKENS = {"[SILENCE]", "[NO_REPLY]", "[IGNORE]", "[PASS]", "[静默]"}
 
 
+def _is_silence_reply(text: str) -> bool:
+    upper = str(text or "").strip().upper()
+    if not upper:
+        return True
+    return upper in SILENCE_TOKENS or (
+        len(upper) < 32 and any(tok in upper for tok in SILENCE_TOKENS)
+    )
+
+
 def _json_str(payload: dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False, default=str)
 
@@ -194,10 +203,15 @@ class TrackerWorkbenchTool(FunctionTool[Any]):
                                         "description": "唤醒方式：sentinel=后台哨兵工具处理，chat_pipeline=直接唤醒正常对话人设主管道（可回复 [SILENCE] 静默）。",
                                     },
                                     "wake_prompt": {"type": "string", "description": "过线唤醒主 AI 时的行动指引。"},
+                                    "allowed_tools": {
+                                        "type": "array",
+                                        "items": {"type": "string"},
+                                        "description": "允许哨兵唤醒时开放的任意插件工具/动作白名单（支持任意已注册工具名，如 ['agent_guild','web_image_search']、['qq_admin_actions'] 或 ['*'] 开放全部；留空采用默认安全作用域）。",
+                                    },
                                     "allowed_admin_actions": {
                                         "type": "array",
                                         "items": {"type": "string"},
-                                        "description": "允许哨兵唤醒时调用的工具/动作白名单（如 ['delete_msgs','mutes','notify_owner'] 或非群管工具 ['ai_canvas','send_message_to_user']；留空表示允许全部群管工具）。",
+                                        "description": "向后兼容 allowed_tools 的别名（允许哨兵唤醒时调用的工具/动作白名单）。",
                                     },
                                     "trigger_nodes": {"type": "array", "items": {"type": "string"}, "description": "作为最终触发出口的节点 ID 列表。"},
                                     "trigger_combine": {"type": "string", "enum": ["ANY", "ALL"], "default": "ANY"},
@@ -462,8 +476,8 @@ class TrackerWorkbenchPlugin(Star):
         return False
 
     def _build_scoped_wake_tools(self, wf: WorkflowSpec) -> ToolSet | None:
-        """Select ONLY the relevant QQ admin tools for a sentinel wake instead of dumping
-        all 50+ unrelated plugin tools into the emergency wake context."""
+        """Select tools scoped to the workflow's declared allowed_tools / allowed_admin_actions,
+        without forcing QQ-admin-only lock-in on general generative or cross-platform workflows."""
         tool_mgr = (
             self.context.get_llm_tool_manager()
             if hasattr(self.context, "get_llm_tool_manager")
@@ -472,16 +486,43 @@ class TrackerWorkbenchPlugin(Star):
         if tool_mgr is None:
             return None
         full_set = tool_mgr.get_full_tool_set()
-        allowed = set(wf.allowed_admin_actions or [])
-        wanted = {"qq_group_inspect", "qq_admin_actions"}
-        if not allowed or (allowed & _GOVERNANCE_ACTION_HINTS):
-            wanted.add("qq_group_governance")
+        allowed = {str(a).strip() for a in (wf.allowed_admin_actions or []) if str(a).strip()}
+
+        # Explicit wildcard grants the full available tool set (open generative workflows)
+        if "*" in allowed:
+            return full_set
+
+        _QQ_ADMIN_ACTION_HINTS = {
+            "delete_msgs",
+            "mutes",
+            "kicks",
+            "react_emojis",
+            "essences",
+            "titles",
+            "cards",
+            "notify_owner",
+            "qq_admin_actions",
+            "qq_group_inspect",
+            "qq_group_governance",
+        }
+        wanted: set[str] = set()
+        if allowed:
+            wanted.update(allowed)
+            if any(a.startswith("qq_") or a in _QQ_ADMIN_ACTION_HINTS for a in allowed):
+                wanted.update({"qq_group_inspect", "qq_admin_actions"})
+            if allowed & _GOVERNANCE_ACTION_HINTS:
+                wanted.add("qq_group_governance")
+        else:
+            # No explicit allowlist: use QQ admin tools if present for legacy sentinel templates,
+            # otherwise fall back cleanly to the full tool set (cross-platform / non-QQ setups).
+            wanted.update({"qq_group_inspect", "qq_admin_actions", "qq_group_governance"})
+
         if self.allow_group_reply:
             wanted.add("send_message_to_user")
 
         scoped = ToolSet()
         for t in sorted(full_set.tools, key=lambda x: str(getattr(x, "name", "") or "")):
-            if t.name in wanted or t.name in allowed:
+            if t.name in wanted:
                 scoped.add_tool(t)
         return scoped if scoped.tools else full_set
 
@@ -518,9 +559,10 @@ class TrackerWorkbenchPlugin(Star):
         )
 
         # 【核心架构统一】接管并关闭 AstrBot 硬编码的 @/前缀/私聊自动激活管线，
-        # 除 `/` 命令外，所有对话激活/沉默/追踪完全交由可随意修改、开关、叠加的事件追踪工作流决定！
+        # 只要存在任意 wake_mode == "chat_pipeline" 的工作流（不绑死任何内置示例 source/ID），
+        # 除 `/` 命令外，所有对话激活/沉默/追踪完全交由用户或 AI 自由编排的事件追踪工作流决定！
         has_unified_gate = any(
-            wf.source in ("direct_wake", "ambient_valve")
+            wf.wake_mode == "chat_pipeline" and wf.source not in ("auto_followup", "ai_watch")
             for wf in self.engine.workflows.values()
         )
         takeover_active = self.takeover_wake_pipeline and has_unified_gate and not is_cmd
@@ -558,7 +600,8 @@ class TrackerWorkbenchPlugin(Star):
             sing = packet.get("singularity") or {}
             for wf, trace in chat_wakes:
                 trace.woke_main_ai = True
-                if wf.source == "direct_wake":
+                # 显式直通工作流默认零提示开销；但若用户/AI 明确为其配置了 wake_prompt，照常透传（保留完整消极自由）
+                if wf.source == "direct_wake" and not str(wf.wake_prompt or "").strip():
                     continue
                 dec_scores = [
                     nr.get("score")
@@ -577,8 +620,8 @@ class TrackerWorkbenchPlugin(Star):
                         "state": sing.get("state"),
                     }
                 )
-            # 仅当非直通显式唤醒（即由决策阀门/续聊/追踪器唤醒）时，注入 [SILENCE] 消极自由提示
-            if wake_infos and not has_direct:
+            # 只要存在非直通触发，或显式直通配置了自定义 wake_prompt，就注入客观上下文与 [SILENCE] 消极自由提示
+            if wake_infos:
                 event.set_extra("tracker_chat_wake", wake_infos)
             logger.info(
                 f"[tracker_workbench] Unified activation triggered in {derive_session_id(packet)} "
@@ -694,11 +737,16 @@ class TrackerWorkbenchPlugin(Star):
                 # 机器人刚完成真实回复：立刻将该会话推入「活性态 (A=1.0)」，自动拉低异常值门槛支持丝滑续聊
                 self.engine.singularity.mark_activated(sid, reason="bot_reply")
 
-            # 若统一异常值坐标系激活阀门已启用，活性态本身已原生承接对话后低门槛续聊，
-            # 无需再重复挂载一套 auto_followup 工作流（彻底消除双倍决策 API 消耗）
-            ambient_wf = self.engine.workflows.get("wf_ambient_decision_valve")
+            # 若已存在任意启用的非直通 chat_pipeline 自主唤醒工作流（不绑死示例 ID），
+            # 活性态本身已原生承接对话后低门槛续聊，无需再重复挂载 auto_followup（避免双倍决策消耗）
+            has_active_ambient_pipeline = any(
+                wf.enabled
+                and wf.wake_mode == "chat_pipeline"
+                and wf.source not in ("direct_wake", "auto_followup")
+                for wf in self.engine.workflows.values()
+            )
             singularity_valve_on = bool(
-                self.takeover_wake_pipeline and ambient_wf is not None and ambient_wf.enabled
+                self.takeover_wake_pipeline and has_active_ambient_pipeline
             )
             if self.enable_auto_followup_watch and not singularity_valve_on:
                 self.engine.mount_auto_followup_watch(
@@ -759,11 +807,9 @@ class TrackerWorkbenchPlugin(Star):
                     "dag_node_results": trace.node_results,
                 }
 
-                allowed_set = set(wf.allowed_admin_actions or [])
                 extra_tools_note = (
-                    "本次工作流额外开放了内容/交付工具，可按行动指引自主调用。"
-                    if (allowed_set & {"ai_canvas", "send_message_to_user"})
-                    else "除非明确需要在群里提醒，否则优先使用静默批量工具（qq_admin_actions 的 delete_msgs / mutes / react_emojis / essences / notify_owner）。"
+                    "请根据【你的行动指引】与上下文自主决定是否调用本次开放的工具；"
+                    "若判断属于正常讨论、误报或无需介入，请不调用任何写操作工具并直接输出 [SILENCE] 保持沉默。"
                 )
                 # Keep system_prompt 100% static across all sentinel workflows so DeepSeek KV Cache is shared.
                 system_prompt = (
@@ -807,8 +853,12 @@ class TrackerWorkbenchPlugin(Star):
                     f"[tracker_workbench] Main AI handled wake from {wf.id} "
                     f"(group={packet.get('group_id')}, coalesced={len(coalesced)}, scoped_tools={len(tools.tools) if tools else 0}, reply_len={len(reply_text)})"
                 )
-                if self.allow_group_reply and reply_text:
+                if self.allow_group_reply and reply_text and not _is_silence_reply(reply_text):
                     await event.send(MessageChain().message(reply_text))
+                elif reply_text and _is_silence_reply(reply_text):
+                    logger.info(
+                        f"[tracker_workbench] Sentinel wake {wf.id} chose silence ([SILENCE]) — suppressed group reply."
+                    )
         except Exception as exc:
             trace.error = f"Wake Main AI failed: {exc}"
             logger.error(f"[tracker_workbench] Failed waking Main AI for {wf.id}: {exc}")

@@ -1,5 +1,13 @@
 # Changelog
 
+## v1.1.0 (2026-12-14)
+- **开放生成式引擎解耦与消极自由加固**：
+  - 统一激活总闸改为识别任意 `wake_mode == "chat_pipeline"` 工作流，不再绑死内置示例 `source` 与固定 ID；
+  - 移除启动时可能覆盖用户魔改节点代码的 `should_upgrade` 强制回写逻辑，并清理开源模板中的硬编码个人词表与昵称；
+  - 哨兵唤醒工具作用域支持通用 `allowed_tools`（含 `["*"]` 全开放与任意插件工具白名单，向后兼容 `allowed_admin_actions`），不再强绑 QQ 群管工具；
+  - 显式直通工作流若配置了 `wake_prompt` 亦正常透传消极自由提示；修复哨兵开启 `allow_group_reply` 时未拦截 `[SILENCE]` 令牌导致原文发群的 Bug。
+- **看板与配置体验升级**：修复侧栏沙箱 `localStorage` 异常、默认暗色主题适配、全量配置项分类短标题与 `hint` 补齐。
+
 ## v1.0.0 (2026-12-14)
 - 实现统一事件追踪 DAG 工作流引擎、二维「感知 × 理解」异常值坐标系唤醒阀门、活性/惰性动态阈值与本地可视化 Web 工作台。
 - 新增 AstrBot WebUI 原生侧栏 `plugin_page` 嵌入式看板（自动同步实例端口，兼容 `Origin: null` 沙箱与 `shutdown_timeout=1.0` 快速热重载）。

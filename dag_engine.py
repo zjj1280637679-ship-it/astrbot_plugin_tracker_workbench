@@ -722,7 +722,12 @@ class WorkflowSpec:
             wake_mode=raw_wm,
             wake_prompt=str(data.get("wake_prompt", "") or ""),
             allowed_admin_actions=[
-                str(a).strip() for a in (data.get("allowed_admin_actions") or []) if str(a).strip()
+                str(a).strip()
+                for a in (
+                    list(data.get("allowed_tools") or [])
+                    + list(data.get("allowed_admin_actions") or [])
+                )
+                if str(a).strip()
             ],
             trigger_nodes=[
                 str(t).strip() for t in (data.get("trigger_nodes") or []) if str(t).strip()
@@ -1372,10 +1377,10 @@ def default_starter_workflows() -> list[dict[str, Any]]:
 
 
 DEFAULT_ACTIVITY_LEXICON: list[str] = [
-    "羊魔",
     "机器人",
     "bot",
-    "人工智障",
+    "AI",
+    "助手",
     "帮我画",
     "画个",
     "画一张",
@@ -1387,9 +1392,6 @@ DEFAULT_ACTIVITY_LEXICON: list[str] = [
     "帮我查",
     "帮我搜",
     "帮我找",
-    "傻逼",
-    "智障",
-    "弱智",
 ]
 
 _QUESTION_CUES = ("?", "？", "怎么", "为啥", "为什么", "谁知道", "能不能", "求", "帮", "吗", "呢")
@@ -1888,8 +1890,8 @@ class TrackerWorkflowEngine:
                             "include_context_n": 10,
                             "include_upstream": True,
                             "instructions": (
-                                "你在担任群聊 AI 助手「羊魔」的 Y 轴理解异常值评估器。请结合最近群聊上下文与机器人刚发过的消息，评估当前最新消息有多大必要唤醒机器人参与回应："
-                                "返回高概率（0.80~1.00）：明确呼唤/提及机器人、直接延续刚和机器人聊的话题、向机器人求助、或在背后议论/造谣/挑衅/辱骂机器人；"
+                                "你在担任当前群聊 AI 助手的 Y 轴理解异常值评估器。请结合最近群聊上下文与机器人刚发过的消息，评估当前最新消息有多大必要唤醒机器人参与回应："
+                                "返回高概率（0.80~1.00）：明确呼唤/提及机器人、直接延续刚和机器人聊的话题、向机器人求助、或在背后议论/挑衅机器人；"
                                 "返回中高概率（0.50~0.79）：活性对话中的自然追问/承接、或群里抛出了极佳接梗/科普机会；"
                                 "返回低概率（0.00~0.35）：纯群友互相闲聊、自言自语、已结束话题或无关日常水消息。"
                             ),
@@ -1900,20 +1902,8 @@ class TrackerWorkflowEngine:
         ]
         for raw in starter_activation:
             wf_id = raw["id"]
-            # Upgrade untouched v1/v2 ambient valve seamlessly to v3 anti-burn singularity valve
-            should_upgrade = (
-                wf_id == "wf_ambient_decision_valve"
-                and wf_id in self.workflows
-                and (
-                    any(n.id == "dec_ambient_activate" for n in self.workflows[wf_id].nodes)
-                    or any(
-                        n.id == "code_perceptual_singularity"
-                        and "eval_allowed" not in str(n.config.get("code", ""))
-                        for n in self.workflows[wf_id].nodes
-                    )
-                )
-            )
-            if wf_id not in self.workflows or should_upgrade:
+            # Respect any user/AI edits or custom workflows — only seed missing starter templates on first init!
+            if wf_id not in self.workflows:
                 wf = WorkflowSpec.from_dict(raw)
                 validate_and_toposort(wf)
                 self.workflows[wf.id] = wf
