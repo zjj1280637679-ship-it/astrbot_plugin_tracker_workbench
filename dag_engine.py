@@ -7,8 +7,10 @@ import contextvars
 import datetime
 import json
 import math
+import os
 import re
 import sys
+import threading
 import time
 import urllib.request
 from collections import deque
@@ -17,6 +19,11 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+
+try:
+    import regex as _regex_lib  # type: ignore[import-not-found]
+except Exception:
+    _regex_lib = None
 
 from astrbot.api import logger
 from astrbot.api.provider import (
@@ -883,6 +890,193 @@ def _match_event_type(pattern: str, event_type: str) -> bool:
     return p == e
 
 
+class CodeNodeTimeoutError(TimeoutError):
+    """Raised when a sandboxed code tracker exceeds its step or wall-clock budget."""
+
+
+_MAX_CODE_STEPS = 50_000
+_MAX_POW_EXPONENT = 10_000
+_MAX_POW_BITS = 8_192
+_MAX_REGEX_INPUT_CHARS = 16_384
+_REDOS_NESTED_QUANTIFIER_RE = re.compile(r"\([^)]*[+*][^)]*\)[+*{]")
+
+
+def _safe_pow(base: Any, exp: Any, mod: Any = None) -> Any:
+    """Guarded exponentiation blocking huge-number CPU/memory bombs such as 10**10**10."""
+    if mod is not None:
+        if isinstance(exp, (int, float)) and abs(exp) > _MAX_POW_EXPONENT:
+            raise ValueError(f"安全沙箱拦截超大幂运算 (exp={exp})")
+        return pow(base, exp, mod)
+    if isinstance(exp, (int, float)):
+        if abs(exp) > _MAX_POW_EXPONENT:
+            raise ValueError(f"安全沙箱拦截超大幂运算 (exp={exp})")
+        if isinstance(base, int) and isinstance(exp, int) and exp > 0 and abs(base) > 1:
+            est_bits = abs(base).bit_length() * exp
+            if est_bits > _MAX_POW_BITS:
+                raise ValueError("安全沙箱拦截超大整数幂运算（超出位宽上限）")
+    return pow(base, exp)
+
+
+def _check_regex_pattern_safe(pattern: Any) -> None:
+    if isinstance(pattern, str) and _REDOS_NESTED_QUANTIFIER_RE.search(pattern):
+        raise ValueError("安全沙箱拦截潜在 ReDoS 嵌套量词正则模式")
+
+
+def _check_regex_text_safe(text: Any) -> None:
+    if isinstance(text, (str, bytes)) and len(text) > _MAX_REGEX_INPUT_CHARS:
+        raise ValueError(f"安全沙箱拦截超长正则输入（>{_MAX_REGEX_INPUT_CHARS} 字符）")
+
+
+class _SafePattern:
+    def __init__(self, compiled: Any, timeout_s: float, use_regex_lib: bool) -> None:
+        self._pat = compiled
+        self._timeout_s = timeout_s
+        self._use_regex_lib = use_regex_lib
+
+    def _call(self, method: str, *args: Any, **kwargs: Any) -> Any:
+        for a in args:
+            _check_regex_text_safe(a)
+        fn = getattr(self._pat, method)
+        if self._use_regex_lib:
+            kwargs.setdefault("timeout", self._timeout_s)
+        try:
+            return fn(*args, **kwargs)
+        except TimeoutError as exc:
+            raise CodeNodeTimeoutError("正则匹配超时（疑似 ReDoS）") from exc
+
+    def search(self, string: Any, *args: Any, **kwargs: Any) -> Any:
+        return self._call("search", string, *args, **kwargs)
+
+    def match(self, string: Any, *args: Any, **kwargs: Any) -> Any:
+        return self._call("match", string, *args, **kwargs)
+
+    def fullmatch(self, string: Any, *args: Any, **kwargs: Any) -> Any:
+        return self._call("fullmatch", string, *args, **kwargs)
+
+    def findall(self, string: Any, *args: Any, **kwargs: Any) -> Any:
+        return self._call("findall", string, *args, **kwargs)
+
+    def finditer(self, string: Any, *args: Any, **kwargs: Any) -> Any:
+        return self._call("finditer", string, *args, **kwargs)
+
+    def sub(self, repl: Any, string: Any, *args: Any, **kwargs: Any) -> Any:
+        _check_regex_text_safe(string)
+        fn = self._pat.sub
+        if self._use_regex_lib:
+            kwargs.setdefault("timeout", self._timeout_s)
+        try:
+            return fn(repl, string, *args, **kwargs)
+        except TimeoutError as exc:
+            raise CodeNodeTimeoutError("正则替换超时（疑似 ReDoS）") from exc
+
+    def split(self, string: Any, *args: Any, **kwargs: Any) -> Any:
+        return self._call("split", string, *args, **kwargs)
+
+
+class _SafeRe:
+    """Sandboxed drop-in replacement for `re` with input cap, ReDoS guard, and native timeout."""
+
+    I = IGNORECASE = re.IGNORECASE
+    M = MULTILINE = re.MULTILINE
+    S = DOTALL = re.DOTALL
+    A = ASCII = re.ASCII
+    X = VERBOSE = re.VERBOSE
+    escape = staticmethod(re.escape)
+
+    def __init__(self, timeout_ms: int = 500) -> None:
+        self._timeout_s = max(0.05, min(1.0, float(timeout_ms) / 1000.0))
+        self._use_regex_lib = _regex_lib is not None
+
+    def compile(self, pattern: str, flags: int = 0) -> _SafePattern:
+        _check_regex_pattern_safe(pattern)
+        lib = _regex_lib if self._use_regex_lib else re
+        return _SafePattern(lib.compile(pattern, flags), self._timeout_s, self._use_regex_lib)
+
+    def search(self, pattern: Any, string: Any, flags: int = 0) -> Any:
+        pat = pattern if isinstance(pattern, _SafePattern) else self.compile(pattern, flags)
+        return pat.search(string)
+
+    def match(self, pattern: Any, string: Any, flags: int = 0) -> Any:
+        pat = pattern if isinstance(pattern, _SafePattern) else self.compile(pattern, flags)
+        return pat.match(string)
+
+    def fullmatch(self, pattern: Any, string: Any, flags: int = 0) -> Any:
+        pat = pattern if isinstance(pattern, _SafePattern) else self.compile(pattern, flags)
+        return pat.fullmatch(string)
+
+    def findall(self, pattern: Any, string: Any, flags: int = 0) -> Any:
+        pat = pattern if isinstance(pattern, _SafePattern) else self.compile(pattern, flags)
+        return pat.findall(string)
+
+    def finditer(self, pattern: Any, string: Any, flags: int = 0) -> Any:
+        pat = pattern if isinstance(pattern, _SafePattern) else self.compile(pattern, flags)
+        return pat.finditer(string)
+
+    def sub(self, pattern: Any, repl: Any, string: Any, count: int = 0, flags: int = 0) -> Any:
+        pat = pattern if isinstance(pattern, _SafePattern) else self.compile(pattern, flags)
+        return pat.sub(repl, string, count=count)
+
+    def split(self, pattern: Any, string: Any, maxsplit: int = 0, flags: int = 0) -> Any:
+        pat = pattern if isinstance(pattern, _SafePattern) else self.compile(pattern, flags)
+        return pat.split(string, maxsplit=maxsplit)
+
+
+class _GuardTransformer(ast.NodeTransformer):
+    """Insert cooperative _guard_tick() checks into loops/functions/comprehensions and guard **."""
+
+    @staticmethod
+    def _tick_stmt() -> ast.Expr:
+        return ast.Expr(value=ast.Call(func=ast.Name(id="_guard_tick", ctx=ast.Load()), args=[], keywords=[]))
+
+    @staticmethod
+    def _tick_expr() -> ast.Call:
+        return ast.Call(func=ast.Name(id="_guard_tick", ctx=ast.Load()), args=[], keywords=[])
+
+    def visit_While(self, node: ast.While) -> ast.AST:
+        self.generic_visit(node)
+        node.body.insert(0, self._tick_stmt())
+        return node
+
+    def visit_For(self, node: ast.For) -> ast.AST:
+        self.generic_visit(node)
+        node.body.insert(0, self._tick_stmt())
+        return node
+
+    def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
+        self.generic_visit(node)
+        node.body.insert(0, self._tick_stmt())
+        return node
+
+    def visit_comprehension(self, node: ast.comprehension) -> ast.AST:
+        self.generic_visit(node)
+        node.ifs.insert(0, self._tick_expr())
+        return node
+
+    def visit_BinOp(self, node: ast.BinOp) -> ast.AST:
+        self.generic_visit(node)
+        if isinstance(node.op, ast.Pow):
+            return ast.Call(
+                func=ast.Name(id="_safe_pow", ctx=ast.Load()),
+                args=[node.left, node.right],
+                keywords=[],
+            )
+        return node
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> ast.AST:
+        self.generic_visit(node)
+        if isinstance(node.op, ast.Pow):
+            load_target = ast.Name(id=node.target.id, ctx=ast.Load()) if isinstance(node.target, ast.Name) else node.target
+            return ast.Assign(
+                targets=[node.target],
+                value=ast.Call(
+                    func=ast.Name(id="_safe_pow", ctx=ast.Load()),
+                    args=[load_target, node.value],
+                    keywords=[],
+                ),
+            )
+        return node
+
+
 def _run_code_node_sync(
     node: NodeSpec,
     packet: dict[str, Any],
@@ -890,15 +1084,35 @@ def _run_code_node_sync(
     upstream: dict[str, dict[str, Any]],
     *,
     allow_http: bool = False,
+    timeout_ms: int = 500,
 ) -> NodeExecutionResult:
     t0 = time.perf_counter()
+    budget_ms = max(20, int(timeout_ms or 500))
+    deadline = t0 + (budget_ms / 1000.0)
+    steps = 0
+
+    def _guard_tick() -> bool:
+        nonlocal steps
+        steps += 1
+        if steps > _MAX_CODE_STEPS:
+            raise CodeNodeTimeoutError(f"代码节点步数超过安全上限 ({_MAX_CODE_STEPS})")
+        if (steps & 63) == 0 and time.perf_counter() > deadline:
+            raise CodeNodeTimeoutError(f"代码节点执行超时 (>{budget_ms}ms)")
+        return True
+
     source = str(node.config.get("code", ""))
     try:
         tree = validate_code_tracker_source(source)
-        compiled = compile(tree, f"<tracker:{node.id}>", "exec")
+        guarded_tree = _GuardTransformer().visit(tree)
+        ast.fix_missing_locations(guarded_tree)
+        compiled = compile(guarded_tree, f"<tracker:{node.id}>", "exec")
+        safe_bi = _safe_builtins()
+        safe_bi["pow"] = _safe_pow
         env: dict[str, Any] = {
-            "__builtins__": _safe_builtins(),
-            "re": re,
+            "__builtins__": safe_bi,
+            "_guard_tick": _guard_tick,
+            "_safe_pow": _safe_pow,
+            "re": _SafeRe(timeout_ms=budget_ms),
             "math": math,
             "json": json,
             "time": time,
@@ -1768,11 +1982,14 @@ class TrackerWorkflowEngine:
         code_timeout_ms: int = 500,
         max_concurrent_live_evals: int = 8,
         decision_calls_advisory_per_min: int = 60,
+        max_trace_file_bytes: int = 5 * 1024 * 1024,
     ) -> None:
         self.storage_dir = Path(storage_dir)
         self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.workflows_file = self.storage_dir / "workflows.yaml"
         self.traces_file = self.storage_dir / "traces.jsonl"
+        self.max_trace_file_bytes = max(4096, int(max_trace_file_bytes))
+        self._trace_lock = threading.RLock()
 
         self.decision_service = decision_service
         self.default_provider_id = default_provider_id.strip()
@@ -2041,10 +2258,24 @@ class TrackerWorkflowEngine:
 
         if self.traces_file.exists():
             try:
-                lines = self.traces_file.read_text(encoding="utf-8").splitlines()[-200:]
+                # Tail-seek read (at most last 512 KiB) so large traces.jsonl never blocks startup
+                max_tail_bytes = 512 * 1024
+                with self.traces_file.open("rb") as f:
+                    f.seek(0, os.SEEK_END)
+                    size = f.tell()
+                    if size > max_tail_bytes:
+                        f.seek(size - max_tail_bytes)
+                        f.readline()  # discard partial first line
+                    else:
+                        f.seek(0)
+                    raw_tail = f.read().decode("utf-8", errors="ignore")
+                lines = raw_tail.splitlines()[-200:]
                 for line in lines:
                     if line.strip():
-                        self.traces.append(json.loads(line))
+                        try:
+                            self.traces.append(json.loads(line))
+                        except Exception:
+                            continue
             except Exception as exc:
                 logger.warning(f"[tracker_workbench] Failed to load traces: {exc}")
 
@@ -2326,11 +2557,20 @@ class TrackerWorkflowEngine:
     def _append_trace(self, trace: WorkflowTrace) -> None:
         d = trace.to_dict()
         self.traces.append(d)
-        try:
-            with self.traces_file.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(d, ensure_ascii=False, default=str) + "\n")
-        except Exception as exc:
-            logger.warning(f"[tracker_workbench] Failed to append trace: {exc}")
+        line = json.dumps(d, ensure_ascii=False, default=str) + "\n"
+        with self._trace_lock:
+            try:
+                with self.traces_file.open("a", encoding="utf-8") as f:
+                    f.write(line)
+                if self.traces_file.stat().st_size >= self.max_trace_file_bytes:
+                    backup = self.traces_file.with_name(self.traces_file.name + ".1")
+                    try:
+                        os.replace(self.traces_file, backup)
+                    except PermissionError:
+                        # On Windows, defer rotation to next write if another reader holds a transient handle
+                        pass
+            except Exception as exc:
+                logger.warning(f"[tracker_workbench] Failed to append trace: {exc}")
 
     def list_workflows(
         self,
@@ -2540,6 +2780,7 @@ class TrackerWorkflowEngine:
                     self.window,
                     up_dict,
                     allow_http=self.trust_mode_allow_http,
+                    timeout_ms=self.code_timeout_ms,
                 )
                 if res.elapsed_ms > self.code_timeout_ms:
                     logger.warning(
@@ -2886,6 +3127,8 @@ def activate_shared_sentinel_grant(
                 "qq_send_group_notice": ("notices", "qq_group_governance"),
                 "qq_set_group_todo": ("todos", "qq_group_governance"),
                 "qq_set_group_card": ("group_cards", "qq_group_governance"),
+                "qq_set_group_portrait": ("group_portraits", "qq_group_governance"),
+                "qq_set_self_avatar": ("self_avatar", "qq_group_governance"),
                 "qq_set_group_defense": ("group_defenses", "qq_group_governance"),
                 "qq_whole_ban": ("whole_bans", "qq_group_governance"),
                 "qq_kick_member": ("kicks", "qq_group_governance"),

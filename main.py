@@ -651,7 +651,7 @@ class TrackerWorkbenchPlugin(Star):
             self._bg_tasks.add(task)
             task.add_done_callback(self._bg_tasks.discard)
 
-    @filter.on_llm_request()
+    @filter.on_llm_request(priority=10)
     async def inject_chat_wake_context(self, event: AstrMessageEvent, req: ProviderRequest):
         """When woken via chat_pipeline decision watch (without @), attach a compact
         advisory block to extra_user_content_parts so system_prompt prefix cache stays intact."""

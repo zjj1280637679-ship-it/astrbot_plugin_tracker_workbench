@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hmac
 import json
+import secrets
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 from aiohttp import web
 
@@ -28,47 +31,116 @@ class TrackerWebWorkbench:
         context: Any = None,
         host: str = "127.0.0.1",
         port: int = 8120,
+        *,
+        skip_local_config_sync: bool = False,
     ) -> None:
         self.engine = engine
         self.context = context
         self.host = host
         self.port = int(port)
+        self.skip_local_config_sync = bool(skip_local_config_sync)
+        self._ctrl_token = "wb_loc_" + secrets.token_urlsafe(24)
+        self._session_id = "wb_sid_" + secrets.token_urlsafe(24)
+        self._tickets: dict[str, float] = {}
         self._runner: web.AppRunner | None = None
         self._site: web.TCPSite | None = None
         self.app = self._build_app()
+
+    def _is_allowed_host(self, raw_host: str) -> bool:
+        h = (raw_host or "").strip().lower()
+        if not h:
+            return False
+        try:
+            parsed = urlsplit(f"http://{h}")
+            hostname = (parsed.hostname or "").lower()
+            port = parsed.port
+        except ValueError:
+            return False
+        if hostname not in ("127.0.0.1", "localhost", "::1"):
+            return False
+        return port in (None, self.port)
+
+    @staticmethod
+    def _is_allowed_origin(origin: str) -> bool:
+        raw = (origin or "").strip().lower().rstrip("/")
+        if not raw:
+            return True
+        try:
+            parsed = urlsplit(raw)
+        except ValueError:
+            return False
+        if parsed.scheme not in ("http", "https"):
+            return False
+        host = (parsed.hostname or "").lower()
+        return host in ("127.0.0.1", "localhost", "::1", "tauri.localhost")
+
+    def _has_valid_auth(self, request: web.Request) -> bool:
+        tok = (request.headers.get("X-Tracker-Ctrl-Token") or "").strip()
+        if tok and hmac.compare_digest(tok, self._ctrl_token):
+            return True
+        sid = (request.cookies.get("_wb_sid") or "").strip()
+        return bool(sid and hmac.compare_digest(sid, self._session_id))
+
+    def _mint_ticket(self) -> str:
+        now = time.monotonic()
+        self._tickets = {k: exp for k, exp in self._tickets.items() if exp > now}
+        tkt = "wb_tkt_" + secrets.token_urlsafe(24)
+        self._tickets[tkt] = now + 30.0
+        return tkt
 
     def _build_app(self) -> web.Application:
         @web.middleware
         async def _loopback_csrf_guard(
             request: web.Request, handler: Any
         ) -> web.StreamResponse:
-            host = (request.host or "").split(":")[0].lower()
-            if host and host not in ("127.0.0.1", "localhost", "[::1]", "::1"):
+            # 1. DNS Rebinding guard (supports IPv6 [::1]:port via urlsplit)
+            if not self._is_allowed_host(request.headers.get("Host", "") or request.host):
                 return web.json_response({"ok": False, "error": "Forbidden host"}, status=403)
+
+            # 2. Strict loopback/Tauri Origin whitelist (blocks Origin: null and prefix spoofing, removes PNA)
             origin = request.headers.get("Origin", "").strip()
-            origin_low = origin.lower()
-            if origin_low and not (
-                origin_low == "null"
-                or origin_low.startswith("http://127.0.0.1")
-                or origin_low.startswith("http://localhost")
-                or origin_low.startswith("http://[::1]")
-            ):
+            if origin and not self._is_allowed_origin(origin):
                 return web.json_response({"ok": False, "error": "Cross-origin request blocked"}, status=403)
+
+            cors_headers: dict[str, str] = {"Vary": "Origin"}
+            if origin:
+                req_hdrs = (
+                    request.headers.get("Access-Control-Request-Headers")
+                    or "X-Tracker-Ctrl-Token, Content-Type, Accept"
+                )
+                cors_headers.update(
+                    {
+                        "Access-Control-Allow-Origin": origin,
+                        "Access-Control-Allow-Credentials": "true",
+                        "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
+                        "Access-Control-Allow-Headers": req_hdrs,
+                    }
+                )
+
             if request.method == "OPTIONS":
-                resp: web.StreamResponse = web.Response(status=204)
+                return web.Response(status=204, headers=cors_headers)
+
+            # 3. Route authentication
+            if request.path == "/enter":
+                pass
+            elif request.path == "/api/session_ticket":
+                tok = (request.headers.get("X-Tracker-Ctrl-Token") or "").strip()
+                if not (tok and hmac.compare_digest(tok, self._ctrl_token)):
+                    return web.json_response({"ok": False, "error": "Unauthorized"}, status=401, headers=cors_headers)
             else:
-                resp = await handler(request)
-            if not resp.prepared and origin:
-                resp.headers["Access-Control-Allow-Origin"] = origin
-                resp.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS"
-                req_hdrs = request.headers.get("Access-Control-Request-Headers")
-                if req_hdrs:
-                    resp.headers["Access-Control-Allow-Headers"] = req_hdrs
-                resp.headers["Access-Control-Allow-Private-Network"] = "true"
+                if not self._has_valid_auth(request):
+                    return web.json_response({"ok": False, "error": "Unauthorized"}, status=401, headers=cors_headers)
+
+            resp = await handler(request)
+            if not resp.prepared:
+                for k, v in cors_headers.items():
+                    resp.headers[k] = v
             return resp
 
         app = web.Application(middlewares=[_loopback_csrf_guard])
         app.router.add_get("/", self._handle_index)
+        app.router.add_get("/enter", self._handle_enter)
+        app.router.add_post("/api/session_ticket", self._handle_session_ticket)
         app.router.add_get("/api/status", self._handle_status)
         app.router.add_get("/api/sessions", self._handle_sessions)
         app.router.add_get("/api/workflows", self._handle_list_workflows)
@@ -86,19 +158,42 @@ class TrackerWebWorkbench:
         app.router.add_post("/api/open_external", self._handle_open_external)
         return app
 
+    async def _handle_session_ticket(self, _request: web.Request) -> web.Response:
+        return web.json_response({"ok": True, "ticket": self._mint_ticket(), "expires_in": 30})
+
+    async def _handle_enter(self, request: web.Request) -> web.Response:
+        ticket = (request.query.get("ticket") or "").strip()
+        now = time.monotonic()
+        exp = self._tickets.pop(ticket, None)
+        if exp is None or exp <= now:
+            return web.json_response({"ok": False, "error": "Invalid or expired ticket"}, status=401)
+        resp = web.HTTPFound(location="/")
+        resp.set_cookie(
+            "_wb_sid",
+            self._session_id,
+            httponly=True,
+            samesite="Lax",
+            path="/",
+        )
+        return resp
+
     async def _handle_open_external(self, request: web.Request) -> web.Response:
         import webbrowser
-        url = f"http://{self.host}:{self.port}/"
+        tkt = self._mint_ticket()
+        url = f"http://{self.host}:{self.port}/enter?ticket={quote(tkt)}"
         webbrowser.open(url)
-        return web.json_response({"ok": True, "url": url})
+        return web.json_response({"ok": True, "url": f"http://{self.host}:{self.port}/"})
 
     def _sync_plugin_page_config(self) -> None:
+        if self.skip_local_config_sync:
+            return
         try:
             cfg_js = Path(__file__).resolve().parent / "views" / "dashboard" / "local_config.js"
             cfg_js.parent.mkdir(parents=True, exist_ok=True)
             url = f"http://{self.host}:{self.port}"
             cfg_js.write_text(
-                f"window.__TRACKER_WORKBENCH_URL__ = {json.dumps(url)};\n",
+                f"window.__TRACKER_WORKBENCH_URL__ = {json.dumps(url)};\n"
+                f"window.__TRACKER_WORKBENCH_TOKEN__ = {json.dumps(self._ctrl_token)};\n",
                 encoding="utf-8",
             )
         except Exception as exc:

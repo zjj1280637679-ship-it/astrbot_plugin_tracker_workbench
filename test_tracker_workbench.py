@@ -191,10 +191,11 @@ class TestTrackerWorkbench(unittest.TestCase):
             with tempfile.TemporaryDirectory() as tmp:
                 dec = FakeDecisionService()
                 eng = TrackerWorkflowEngine(Path(tmp), decision_service=dec)
-                wb = TrackerWebWorkbench(eng, host="127.0.0.1", port=18129)
+                wb = TrackerWebWorkbench(eng, host="127.0.0.1", port=18129, skip_local_config_sync=True)
                 await wb.start()
                 try:
-                    async with aiohttp.ClientSession() as sess:
+                    auth_hdrs = {"X-Tracker-Ctrl-Token": wb._ctrl_token}
+                    async with aiohttp.ClientSession(headers=auth_hdrs) as sess:
                         async with sess.get("http://127.0.0.1:18129/") as r:
                             self.assertEqual(r.status, 200)
                             html = await r.text()
