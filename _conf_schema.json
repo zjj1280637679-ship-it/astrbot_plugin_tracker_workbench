@@ -85,6 +85,12 @@
     "type": "int",
     "default": 4
   },
+  "max_concurrent_subagent_evals": {
+    "description": "【并发与限额】子代理节点并发上限",
+    "hint": "DAG 子代理节点独立并发信号量（默认 2，与主代理物理隔离，满载时快速跳过记 throttled）。",
+    "type": "int",
+    "default": 2
+  },
   "decision_calls_advisory_per_min": {
     "description": "【并发与限额】每分钟决策遥测提醒线",
     "hint": "仅用于日志/面板提示参考，绝不越权强行熔断模型判断（默认 60）。",

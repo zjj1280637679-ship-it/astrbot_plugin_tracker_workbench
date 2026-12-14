@@ -21,6 +21,7 @@ from .dag_engine import (
     TrackerWorkflowEngine,
     WorkflowSpec,
     WorkflowTrace,
+    _in_tracker_subagent_eval,
     activate_shared_sentinel_grant,
     derive_session_id,
     normalize_astrbot_event,
@@ -223,14 +224,15 @@ class TrackerWorkbenchTool(FunctionTool[Any]):
                                             "properties": {
                                                 "id": {"type": "string"},
                                                 "name": {"type": "string"},
-                                                "type": {"type": "string", "enum": ["code", "decision"], "description": "code=0成本Python沙箱节点, decision=Gemini决策模型节点。"},
+                                                "type": {"type": "string", "enum": ["code", "decision", "subagent"], "description": "code=0成本Python沙箱节点, decision=决策模型节点, subagent=隔离内存子代理节点。"},
                                                 "depends_on": {"type": "array", "items": {"type": "string"}},
                                                 "combine": {"type": "string", "enum": ["ALL", "ANY", "NOT"], "default": "ALL"},
                                                 "config": {
                                                     "type": "object",
                                                     "description": (
                                                         "code 节点填 {code: '...'}（须给变量 result 赋值 bool 或 {'passed': bool, 'score': float, 'reason': str}，禁止 return/import；可用 event, window.history(n), window.user_rate(uid, sec), window.session_rate(sec), upstream）；"
-                                                        "decision 节点填 {question_type: 'noul'|'choice'|'score', instructions: '...', threshold: 0.8, choices: [...], target_choices: [...], rubric: [...], include_context_n: 5}。"
+                                                        "decision 节点填 {question_type: 'noul'|'choice'|'score', instructions: '...', threshold: 0.8, choices: [...], target_choices: [...], rubric: [...], include_context_n: 5}；"
+                                                        "subagent 节点填 {config_id: '...', prompt_template: '...', timeout_seconds: 30, max_steps: 6, cooldown_seconds: 30, output_mode: 'text'|'json', trigger_condition: 'non_empty'|'json_truthy'|'always'|'never', json_trigger_key: 'triggered', pass_sentinel_grant: false}。"
                                                     ),
                                                 },
                                             },
@@ -366,12 +368,17 @@ class TrackerWorkbenchPlugin(Star):
         except Exception:
             data_dir = Path(__file__).resolve().parent / "data"
 
+        self.max_concurrent_subagent_evals = max(
+            1, min(8, int(self.config.get("max_concurrent_subagent_evals", 2)))
+        )
         self.engine = TrackerWorkflowEngine(
             storage_dir=data_dir,
             decision_service=getattr(context, "decision", None),
             default_provider_id=self.default_decision_provider_id,
             trust_mode_allow_http=self.trust_mode_allow_http,
             code_timeout_ms=self.code_timeout_ms,
+            context=context,
+            max_concurrent_subagent_evals=self.max_concurrent_subagent_evals,
         )
         self.workbench: TrackerWebWorkbench | None = None
         self._bg_tasks: set[asyncio.Task[Any]] = set()
@@ -384,6 +391,7 @@ class TrackerWorkbenchPlugin(Star):
 
     async def initialize(self) -> None:
         self.engine.decision_service = getattr(self.context, "decision", None)
+        self.engine.context = self.context
         if self.takeover_wake_pipeline:
             seeded = self.engine.ensure_unified_activation_workflows()
             if seeded:
@@ -544,7 +552,10 @@ class TrackerWorkbenchPlugin(Star):
     @filter.event_message_type(filter.EventMessageType.ALL, priority=0)
     async def on_any_event(self, event: AstrMessageEvent):
         """统一事件追踪、沉默与交谈激活总闸（priority=0，位于群史记录、防骚扰拉黑盾999、QQ表情翻译5之后，主LLM之前）。"""
+        if _in_tracker_subagent_eval.get():
+            return
         self.engine.decision_service = getattr(self.context, "decision", None)
+        self.engine.context = self.context
         self_id = str(getattr(event.message_obj, "self_id", "") or "")
         sender_id = str(event.get_sender_id() if hasattr(event, "get_sender_id") else "")
         if self_id and sender_id and self_id == sender_id:
@@ -573,8 +584,20 @@ class TrackerWorkbenchPlugin(Star):
             skip_chat = already_woken or is_private
 
         triggered = await self.engine.process_live_event(
-            packet, skip_chat_pipeline=skip_chat
+            packet,
+            skip_chat_pipeline=skip_chat,
+            skip_sentinel_subagent=True,
+            event=event,
         )
+        # 含 subagent 节点的 sentinel 工作流异步脱钩至后台任务，0ms 不阻塞主消息管线
+        deferred_subagents = self.engine.collect_deferred_sentinel_subagents(packet)
+        for dwf, dckey, dikey in deferred_subagents:
+            dtask = asyncio.create_task(
+                self._run_deferred_sentinel_subagent(event, dwf, dckey, dikey, packet)
+            )
+            self._bg_tasks.add(dtask)
+            dtask.add_done_callback(self._bg_tasks.discard)
+
         if not triggered:
             return
 
@@ -650,6 +673,42 @@ class TrackerWorkbenchPlugin(Star):
             task = asyncio.create_task(self._wake_main_ai(event, wf, packet, trace, wkey))
             self._bg_tasks.add(task)
             task.add_done_callback(self._bg_tasks.discard)
+
+    async def _run_deferred_sentinel_subagent(
+        self,
+        event: AstrMessageEvent,
+        wf: WorkflowSpec,
+        ckey: tuple[str, str],
+        ikey: tuple[str, str],
+        packet: dict[str, Any],
+    ) -> None:
+        """后台异步执行含子代理节点的 sentinel DAG，触发后衔接既有 _wake_main_ai 管线。"""
+        try:
+            trace = await self.engine.execute_deferred_sentinel_workflow(
+                wf, ckey, ikey, packet, event=event
+            )
+            if trace is None or not wf.wake_main_ai or not self.enable_auto_wake:
+                return
+            sid = derive_session_id(packet)
+            wkey = (wf.id, sid)
+            if wkey in self._wake_inflight:
+                self.engine._pending_burst[wkey].append(
+                    {
+                        "message_id": str(packet.get("message_id", "")),
+                        "user_id": str(packet.get("user_id", "")),
+                        "sender_name": str(packet.get("sender_name", "")),
+                        "text": str(packet.get("text", ""))[:180],
+                        "timestamp": float(packet.get("timestamp", 0) or time.time()),
+                    }
+                )
+                self.engine.burst_stats["wake_coalesced"] += 1
+                return
+            self._wake_inflight.add(wkey)
+            await self._wake_main_ai(event, wf, packet, trace, wkey)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(f"[tracker_workbench] Deferred sentinel subagent workflow {wf.id} failed: {exc}")
 
     @filter.on_llm_request(priority=10)
     async def inject_chat_wake_context(self, event: AstrMessageEvent, req: ProviderRequest):
@@ -1129,6 +1188,7 @@ class TrackerWorkbenchPlugin(Star):
         if dry_run:
             out = []
             self.engine.decision_service = getattr(self.context, "decision", None)
+            self.engine.context = self.context
             cur_gid = str(event.get_group_id() if hasattr(event, "get_group_id") else "").strip()
             for item in dry_run:
                 wid = str(item.get("workflow_id", "")).strip()

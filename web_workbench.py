@@ -15,6 +15,7 @@ from astrbot.api import logger
 from .dag_engine import (
     TrackerWorkflowEngine,
     WorkflowSpec,
+    collect_workflow_warnings,
     default_starter_workflows,
     validate_and_toposort,
 )
@@ -142,6 +143,7 @@ class TrackerWebWorkbench:
         app.router.add_get("/enter", self._handle_enter)
         app.router.add_post("/api/session_ticket", self._handle_session_ticket)
         app.router.add_get("/api/status", self._handle_status)
+        app.router.add_get("/api/subagents", self._handle_list_subagents)
         app.router.add_get("/api/sessions", self._handle_sessions)
         app.router.add_get("/api/workflows", self._handle_list_workflows)
         app.router.add_post("/api/workflows", self._handle_upsert_workflow)
@@ -260,6 +262,14 @@ class TrackerWebWorkbench:
             }
         )
 
+    async def _handle_list_subagents(self, _request: web.Request) -> web.Response:
+        """Read-only sanitized subagent catalog (never exposes system_prompt or secrets)."""
+        try:
+            items = await self.engine.list_available_subagents()
+            return web.json_response({"ok": True, "subagents": items})
+        except Exception as exc:
+            return web.json_response({"ok": False, "error": str(exc), "subagents": []}, status=500)
+
     async def _handle_sessions(self, _request: web.Request) -> web.Response:
         return web.json_response({"ok": True, "sessions": self.engine.list_sessions()})
 
@@ -298,6 +308,7 @@ class TrackerWebWorkbench:
                 {
                     "ok": True,
                     "layers": [[n.id for n in wave] for wave in waves],
+                    "warnings": collect_workflow_warnings(wf),
                 }
             )
         except Exception as exc:
@@ -310,7 +321,13 @@ class TrackerWebWorkbench:
             if wf_id and not body.get("id"):
                 body["id"] = wf_id
             wf = self.engine.upsert_workflow(body)
-            return web.json_response({"ok": True, "workflow": wf.to_dict()})
+            return web.json_response(
+                {
+                    "ok": True,
+                    "workflow": wf.to_dict(),
+                    "warnings": collect_workflow_warnings(wf),
+                }
+            )
         except Exception as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
 
@@ -382,7 +399,10 @@ class TrackerWebWorkbench:
                 "timestamp": time.time(),
                 "raw": {},
             }
-            trace = await self.engine.execute_workflow(wf, packet, dry_run=True)
+            execute_subagents = bool(body.get("execute_subagents", False))
+            trace = await self.engine.execute_workflow(
+                wf, packet, dry_run=True, execute_subagents=execute_subagents
+            )
             return web.json_response({"ok": True, "trace": trace.to_dict()})
         except Exception as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)

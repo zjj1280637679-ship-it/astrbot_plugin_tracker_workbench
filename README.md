@@ -6,7 +6,7 @@
 
 **让机器人真正学会「读空气」：二维感知×理解异常值唤醒坐标系 + 可编程 DAG 事件追踪引擎 + 侧栏可视化工作台**
 
-[![Version](https://img.shields.io/badge/version-v1.1.0-3b82f6?style=flat-square)](https://github.com/zjj1280637679-ship-it/astrbot_plugin_tracker_workbench)
+[![Version](https://img.shields.io/badge/version-v1.2.0-3b82f6?style=flat-square)](https://github.com/zjj1280637679-ship-it/astrbot_plugin_tracker_workbench)
 [![AstrBot](https://img.shields.io/badge/AstrBot-%3E%3D4.29.4-10b981?style=flat-square)](https://github.com/AstrBotDevs/AstrBot)
 [![LLM Tools](https://img.shields.io/badge/LLM%20Tools-1%20单槽位统一编排-8b5cf6?style=flat-square)](#主-ai-单工具极简槽位)
 [![Security](https://img.shields.io/badge/Workbench-127.0.0.1%20%2B%20Token-f59e0b?style=flat-square)](#安全设计与架构边界)
@@ -23,7 +23,7 @@
 2. **每条群消息都调主模型太烧钱**：一小时几百条闲聊，Token 账单直接起飞，还拖慢响应；
 3. **写死在代码里的规则难观测**：到底哪条消息触发了、为什么没触发、决策模型打了多少分，全靠翻日志盲猜。
 
-**读空气工作台 v1.1.0** 用「**二维感知 × 理解异常值坐标系**」搭配「**任意层级 DAG 双追踪器引擎**」解决这一矛盾：先用微秒级 0 成本代码追踪器做感知初筛，过线后再按需调用轻量决策模型合批理解；机器人发言后自动进入**活性态**（低阈值丝滑接续多轮），随时间平滑衰减回**惰性态**（高阈值安静潜伏）；所有曲线、散点、节点与 Trace 都能在 AstrBot 侧栏实时看见、在线试跑。
+**读空气工作台 v1.2.0** 用「**二维感知 × 理解异常值坐标系**」搭配「**任意层级 DAG 三节点引擎（Code + Decision + Subagent）**」解决这一矛盾：先用微秒级 0 成本代码追踪器做感知初筛，过线后再按需调用轻量决策模型合批理解或派发**纯内存隔离的子代理节点**先行取证/静默运维；机器人发言后自动进入**活性态**（低阈值丝滑接续多轮），随时间平滑衰减回**惰性态**（高阈值安静潜伏）；所有曲线、散点、节点与 Trace 都能在 AstrBot 侧栏实时看见、安全试跑。
 
 ---
 
@@ -36,15 +36,17 @@ flowchart LR
     X -->|过线 + 冷却放行| DAG["DAG 调度引擎<br/>拓扑排序 · 短路剪枝 · 同层合批"]
     DAG --> CODE["Code 追踪器<br/>安全 Python 沙箱 (微秒级)"]
     DAG --> DEC["Decision 追踪器<br/>context.decision (noul/choice/score)"]
+    DAG --> SUB["Subagent 子代理节点 (v1.2.0)<br/>纯内存隔离 tool_loop_agent"]
     CODE --> Y["Y 轴 · 理解异常值 × 活性/惰性动态曲线"]
     DEC --> Y
+    SUB --> Y
     Y -->|触发唤醒| WAKE["携带防注入证据包唤醒主 AI<br/>+ 自动挂起 Followup Watch 追听"]
     DAG -.->|全链路遥测| UI["AstrBot 侧栏 / 127.0.0.1:8120<br/>二维散点图 · DAG 编排 · Dry-Run · Trace"]
 ```
 
-### 传统随机唤醒 vs 读空气工作台 v1.1.0
+### 传统随机唤醒 vs 读空气工作台 v1.2.0
 
-| 维度 | 传统关键词 / 随机概率 | 🧭 读空气工作台 v1.1.0 |
+| 维度 | 传统关键词 / 随机概率 | 🧭 读空气工作台 v1.2.0 |
 |---|---|---|
 | **Token 消耗** | 全量进主模型或随机瞎调 | **X 轴 0 成本初筛 + 同层决策自动合批 + 热群冷却** |
 | **多轮接续体验** | 回复完下一句就断片 | **活性 / 惰性指数衰减曲线 + Followup Watch 自动追听** |
@@ -56,9 +58,10 @@ flowchart LR
 
 ## 核心能力速览
 
-### 1. 双追踪器自由编排（DAG）
+### 1. 三节点追踪器自由编排（Code / Decision / Subagent DAG）
 - **代码追踪器（`code`）**：受控 Python 沙箱（仅开放 `re` / `math` / `json` / `time` / `datetime` + `event` / `window` / `upstream`，禁止文件系统与网络访问），微秒级处理正则、频次、成员特征与多路汇聚；
-- **决策模型追踪器（`decision`）**：原生对接 AstrBot `context.decision`（推荐搭配 [astrbot_plugin_gemini_decision](https://github.com/zjj1280637679-ship-it/astrbot_plugin_gemini_decision) 实现 0 输出 Token 毫秒级并发评估），支持 `noul` / `choice` / `score` 与多模态图片输入。
+- **决策模型追踪器（`decision`）**：原生对接 AstrBot `context.decision`（推荐搭配 [astrbot_plugin_gemini_decision](https://github.com/zjj1280637679-ship-it/astrbot_plugin_gemini_decision) 实现 0 输出 Token 毫秒级并发评估），支持 `noul` / `choice` / `score` 与多模态图片输入；
+- **子代理节点（`subagent`，v1.2.0 新增）**：动态读取 AstrBot 已配置子代理，通过纯内存隔离 `context.tool_loop_agent` 执行前置查证或静默后台运维（0 写数据库、0 争抢主会话锁、默认防注入证据信封与独立并发/冷却护栏）。
 
 ### 2. 主 AI 单工具极简槽位
 - 仅暴露单个结构化工具 `tracker_workbench`，统一支持：`list` / `get` / `upsert` / `toggle` / `delete` / `dry_run` / `traces` / `telemetry` 等全部工作流与异常值遥测管理；

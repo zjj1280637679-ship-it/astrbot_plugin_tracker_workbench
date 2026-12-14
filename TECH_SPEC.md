@@ -1,8 +1,8 @@
 # TECH_SPEC: `astrbot_plugin_tracker_workbench`
 
 ## 1. 需求与定位（JTBD）
-- 主 AI 可编程的事件追踪 DAG 工作流引擎（Python 代码节点 + Gemini 决策模型节点），接管群聊主动唤醒并经进程内 `SentinelWakeGrant` 联动 `qq_admin_tools`。
-- 提供本机 `:8120` 可视化工作台，支持零手输免密打开、编辑、Dry-Run 与 Trace 回放。
+- 主 AI 可编程的事件追踪 DAG 工作流引擎（`code` Python 沙箱节点 + `decision` 决策模型节点 + `subagent` 纯内存隔离子代理节点），接管群聊主动唤醒并经进程内 `SentinelWakeGrant` 联动群管工具。
+- 提供本机 `:8120` 可视化工作台，支持零手输免密打开、动态子代理选择、编辑、安全 Dry-Run 与 Trace 回放。
 
 ## 2. Non-Goals
 - 不向公网暴露 `:8120`；不引入 Windows `multiprocessing` 子进程重沙箱牺牲群聊毫秒级实时过滤；不剥夺 `[SILENCE]` 消极自由或主人显式 `trust_mode_allow_http` 能力。
@@ -11,7 +11,12 @@
 - **`:8120` 鉴权与防跨站**：
   - 严格 `Host` 白名单（`127.0.0.1`/`localhost`/`::1` + 端口，支持 IPv6 `[::1]:8120`）防 DNS Rebinding；
   - 严格 `Origin` 白名单（仅 loopback + `tauri.localhost`，禁用 `Origin: null`、禁用前缀 `startswith` 匹配、全局移除 `Access-Control-Allow-Private-Network: true`）；
-  - `POST /api/session_ticket`（需 `X-Tracker-Ctrl-Token`，签发 30s 单次票据）→ `GET /enter?ticket=...`（消费即焚，种 `HttpOnly; SameSite=Lax; Path=/` `_wb_sid` Cookie 并 302 至 `/`）；所有 `/api/*` 未持有效 Cookie 或 Token 一律 `401`。
+  - `POST /api/session_ticket`（需 `X-Tracker-Ctrl-Token`，签发 30s 单次票据）→ `GET /enter?ticket=...`（消费即焚，种 `HttpOnly; SameSite=Lax; Path=/` `_wb_sid` Cookie 并 302 至 `/`）；所有 `/api/*`（含新增 `GET /api/subagents`）未持有效 Cookie 或 Token 一律 `401`。
+- **子代理节点（`type: "subagent"`，v1.2.0）安全与隔离契约**：
+  - `GET /api/subagents` 仅返回脱敏摘要（`config_id`/`name`/`description`/`enabled`/`runtime`/`provider_id`/`tool_count`），绝不暴露 `system_prompt` 或密钥；
+  - 纯内存隔离执行：通过 `AgentConfigStore` 只读解析目标子代理的 `provider_id`/`persona_id`/`tools`，直接调用 `context.tool_loop_agent(...)`（绝不调 `SubAgentService.spawn()`），0 触碰 `session_lock_manager`、0 写 `data_v4.db`、0 抢主代理并发槽位、0 投递二次主会话唤醒；
+  - 不可信群聊事件与上游文本全量封装进 `<untrusted_event_data role="evidence" instruction_weight="0">`；`persona.tools is None` 强制收口为空 `ToolSet()`，硬剔除 `SUBAGENT_TOOL_NAMES`、`transfer_to_*` 与 `tracker_workbench` 自身；`ContextVar` `_in_tracker_subagent_eval` 阻断自激递归；
+  - `pass_sentinel_grant` 默认 `False`（Gate 0A 允许主人显式开启，且仅授予本工作流 `allowed_admin_actions`，`dry_run` 强制禁用）；独立并发信号量 `max_concurrent_subagent_evals`（默认 2，满载快跳 `status="throttled"`）+ 节点级冷却；含 `subagent` 节点的 `sentinel` DAG 异步脱钩至 `self._bg_tasks`（0ms 不阻塞 `on_any_event`）；`dry_run=True` 默认走 `dry_run_skipped` 零副作用。
 - **跨插件桥接**：`dag_engine._WakeGrant._aliases` 与 `qq_admin_tools/auth_bridge.py` 100% 同步（含 `qq_set_group_portrait` 与 `qq_set_self_avatar`）；`inject_chat_wake_context` 显式 `priority=10` 且不标 `_no_save`。
 
 ## 4. 沙箱与存储边界
@@ -23,6 +28,7 @@
 - **沙箱超时 → 选轻机制（AST 协作插桩 + `_SafeRe`）**：避免 Windows `spawn` 200-500ms 延迟与 `ReadOnlyWindowView` 不可 pickle 债务；可逆退路：未来可无痛切常驻 Worker Pool。
 - **Trace 膨胀 → 选轻机制（JSONL 原子轮转 + 尾读）**：保留 JSONL 人类可读/流式契约，规避 SQLite 迁移债。
 - **Web 鉴权 → 选单次票据→HttpOnly Cookie**：复刻 Wave 0 已验证模式，侧栏与新窗口双场景零手输免密。
+- **子代理节点执行引擎 → 选 `context.tool_loop_agent` 纯内存隔离而非 `SubAgentService.spawn()`（轻机制）**：实读 AstrBot Core 证实 `SubAgentService.spawn()` 会强依赖活跃主会话、向 `data_v4.db` 写永久子会话行、争抢主代理 `_slots` 并投递二次 `AgentWakeupEvent` 引发 `ConversationConflictError`；直接复用 `context.tool_loop_agent` + `AgentConfigStore` 只读解析彻底规避 4 重副作用，且 100% 向后兼容既有 `workflows.yaml`。
 
 ## 6. SLO 与测试隔离
 - 死循环 code node 中断耗时 ≤ `code_timeout_ms + 80ms`；超大乘方与 ReDoS 拦截率 100%；`Origin: null` / 伪造前缀 / DNS Rebinding / 无鉴权写 DAG 拦截率 100%。

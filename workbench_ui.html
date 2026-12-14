@@ -377,6 +377,7 @@
         <div class="canvas-tools">
           <button onclick="addNode('code')" style="color:var(--cyan);border-color:var(--cyan);">+ 代码</button>
           <button onclick="addNode('decision')" style="color:var(--violet);border-color:var(--violet);">+ 决策</button>
+          <button onclick="addNode('subagent')" style="color:var(--amber);border-color:var(--amber);">+ 子代理</button>
           <button onclick="cloneToSessionPrompt()" title="克隆此工作流到指定会话独立维护">📋 克隆到会话</button>
           <button onclick="clearTraceHighlight()" title="清除试跑高亮">清高亮</button>
           <button class="danger" onclick="deleteCurrentWorkflow()" title="删除当前工作流">删除</button>
@@ -436,6 +437,7 @@
               <input id="simText" type="text" value="兼职日结加V: abc12345 扫码进群领红包 https://spam.example.com" />
             </div>
             <div class="sim-btn-col">
+              <label class="chip-check" style="margin-bottom:6px;display:inline-flex;font-size:11px;" title="默认关闭：子代理节点走安全跳过预览，不产生真实 LLM/工具副作用"><input type="checkbox" id="simExecSubagents"/> 实跑子代理节点（默认安全跳过）</label>
               <button class="success" id="btnDryRun" onclick="runDryRun()" style="width:100%;justify-content:center;">▶ Dry-Run 试跑</button>
             </div>
           </div>
@@ -504,6 +506,7 @@ let workflows = [];
 let sessions = [];
 let sessionFilter = 'all';
 let traces = [];
+let subagents = [];
 let activeWf = null;
 let selectedNodeId = null;
 let activeTrace = null;
@@ -576,15 +579,17 @@ async function refreshAll() {
     const trQuery = sessionFilter && sessionFilter !== 'all' && sessionFilter !== 'global'
       ? `?limit=40&session_id=${encodeURIComponent(sessionFilter)}`
       : '?limit=40';
-    const [st, ss, wfs, tr] = await Promise.all([
+    const [st, ss, wfs, tr, sa] = await Promise.all([
       api('/api/status'),
       api('/api/sessions'),
       api('/api/workflows' + sfQuery),
       api('/api/traces' + trQuery),
+      api('/api/subagents').catch(() => ({ subagents: [] })),
     ]);
     sessions = ss.sessions || [];
     workflows = wfs.workflows || [];
     traces = tr.traces || [];
+    subagents = sa.subagents || [];
     renderSessionFilter();
     const dpName = st.default_decision_provider || '未配置';
     const spEl = document.getElementById('statusProvider');
@@ -950,6 +955,58 @@ function buildNodeEditorHtml() {
         <div class="hint">给 <code>result</code> 赋值布尔值，或 <code>{'passed': True, 'score': 1.0, 'reason': '...', 'data': {...}}</code>。</div>
       </div>
     `;
+  } else if (node.type === 'subagent') {
+    const curCid = String(node.config.config_id || node.config.subagent_name || '');
+    const outMode = String(node.config.output_mode || 'text');
+    const trigCond = String(node.config.trigger_condition || 'non_empty');
+    const saOpts = (subagents || []).map(s => {
+      const sel = (s.config_id === curCid || s.name === curCid) ? 'selected' : '';
+      const badge = s.enabled ? '' : ' [已禁用]';
+      return `<option value="${esc(s.config_id)}" ${sel}>${esc(s.name)} (${esc(s.config_id)}, tools:${Number(s.tool_count||0)})${badge}</option>`;
+    }).join('');
+    const rootWarn = !(node.depends_on && node.depends_on.length)
+      ? `<div class="field form-span2" style="color:var(--amber);font-size:12px;">⚠️ 配额风险提示：当前子代理节点无上游 depends_on 门控，高频群消息将直接触发子代理调用；建议前置 code/decision 节点或调大冷却。</div>`
+      : '';
+    specificHtml = `
+      ${rootWarn}
+      <div class="field"><label>目标子代理 (动态读取)</label>
+        <select onchange="updateNodeCfg('config_id', this.value);renderDAG()">
+          <option value="">-- 请选择已配置子代理 --</option>
+          ${saOpts}
+        </select>
+      </div>
+      <div class="field"><label>或手动填写 config_id</label>
+        <input type="text" value="${esc(curCid)}" onchange="updateNodeCfg('config_id', this.value);renderDAG()"/>
+      </div>
+      <div class="field form-span2"><label>任务指令模板 prompt_template（群消息与上游数据自动封装进防注入证据信封）</label>
+        <textarea style="min-height:68px;" oninput="updateNodeCfg('prompt_template', this.value)">${esc(node.config.prompt_template || '')}</textarea>
+      </div>
+      <div class="field"><label>输出模式 output_mode</label>
+        <select onchange="updateNodeCfg('output_mode', this.value);renderInspectors()">
+          <option value="text" ${outMode==='text'?'selected':''}>text (纯文本)</option>
+          <option value="json" ${outMode==='json'?'selected':''}>json (结构化 JSON)</option>
+        </select>
+      </div>
+      <div class="field"><label>过线判定 trigger_condition</label>
+        <select onchange="updateNodeCfg('trigger_condition', this.value);renderInspectors()">
+          <option value="non_empty" ${trigCond==='non_empty'?'selected':''}>non_empty (非空即过线)</option>
+          <option value="json_truthy" ${trigCond==='json_truthy'?'selected':''}>json_truthy (JSON 字段为真)</option>
+          <option value="always" ${trigCond==='always'?'selected':''}>always (完成即过线)</option>
+          <option value="never" ${trigCond==='never'?'selected':''}>never (静默执行不唤醒)</option>
+        </select>
+      </div>
+      ${trigCond==='json_truthy' ? `<div class="field form-span2"><label>JSON 过线判定键名 json_trigger_key</label><input type="text" value="${esc(node.config.json_trigger_key || 'triggered')}" onchange="updateNodeCfg('json_trigger_key', this.value)"/></div>` : ''}
+      <div class="field"><label>超时秒数 (5~120)</label><input type="number" min="5" max="120" value="${node.config.timeout_seconds ?? 30}" onchange="updateNodeCfg('timeout_seconds', Number(this.value))"/></div>
+      <div class="field"><label>最大工具步数 (1~15)</label><input type="number" min="1" max="15" value="${node.config.max_steps ?? 6}" onchange="updateNodeCfg('max_steps', Number(this.value))"/></div>
+      <div class="field"><label>节点冷却秒数 (0~3600)</label><input type="number" min="0" max="3600" value="${node.config.cooldown_seconds ?? 30}" onchange="updateNodeCfg('cooldown_seconds', Number(this.value))"/></div>
+      <div class="field"><label>附带上下文条数 (0~12)</label><input type="number" min="0" max="12" value="${node.config.include_context_n ?? 5}" onchange="updateNodeCfg('include_context_n', Number(this.value))"/></div>
+      <div class="field form-span2">
+        <div class="dep-chips">
+          <label class="chip-check ${node.config.include_upstream!==false?'checked':''}"><input type="checkbox" ${node.config.include_upstream!==false?'checked':''} onchange="updateNodeCfg('include_upstream', this.checked);renderInspectors()"/> 注入上游节点结果</label>
+          <label class="chip-check ${node.config.pass_sentinel_grant?'checked':''}"><input type="checkbox" ${node.config.pass_sentinel_grant?'checked':''} onchange="updateNodeCfg('pass_sentinel_grant', this.checked);renderInspectors()"/> 透传工作流 SentinelWakeGrant（默认关）</label>
+        </div>
+      </div>
+    `;
   } else {
     const qt = node.config.question_type || 'noul';
     specificHtml = `
@@ -985,6 +1042,7 @@ function buildNodeEditorHtml() {
         <select onchange="changeNodeType('${esc(node.id)}', this.value)">
           <option value="code" ${node.type==='code'?'selected':''}>code (代码追踪器)</option>
           <option value="decision" ${node.type==='decision'?'selected':''}>decision (决策模型)</option>
+          <option value="subagent" ${node.type==='subagent'?'selected':''}>subagent (子代理节点)</option>
         </select>
       </div>
       <div class="field"><label>节点名称</label><input type="text" value="${esc(node.name)}" oninput="updateNodeField('name', this.value);renderDAG()"/></div>
@@ -1098,9 +1156,14 @@ function changeNodeType(id, newType) {
   const n = activeWf.nodes.find(x => x.id === id);
   if (!n || n.type === newType) return;
   n.type = newType;
-  n.config = newType === 'code'
-    ? { code: "result = {'passed': True, 'reason': 'ok'}" }
-    : { question_type: 'noul', threshold: 0.8, instructions: '请判断是否满足条件', criteria: {true: '满足', false: '不满足'}, include_context_n: 5, include_upstream: true };
+  if (newType === 'code') {
+    n.config = { code: "result = {'passed': True, 'reason': 'ok'}" };
+  } else if (newType === 'subagent') {
+    const firstSa = (subagents || []).find(s => s.enabled) || (subagents || [])[0];
+    n.config = { config_id: firstSa ? firstSa.config_id : '', prompt_template: '请根据不可信事件证据完成核查并给出简明结论。', timeout_seconds: 30, max_steps: 6, cooldown_seconds: 30, output_mode: 'text', trigger_condition: 'non_empty', pass_sentinel_grant: false, include_context_n: 5, include_upstream: true };
+  } else {
+    n.config = { question_type: 'noul', threshold: 0.8, instructions: '请判断是否满足条件', criteria: {true: '满足', false: '不满足'}, include_context_n: 5, include_upstream: true };
+  }
   renderDAG(); renderInspectors(); syncRawJson();
 }
 function toggleDep(nodeId, depId, checked) {
@@ -1114,17 +1177,22 @@ function toggleDep(nodeId, depId, checked) {
 function addNode(type) {
   if (!activeWf) return;
   const idx = activeWf.nodes.length + 1;
-  const id = (type === 'code' ? 'code_' : 'dec_') + idx;
+  const prefix = type === 'code' ? 'code_' : (type === 'subagent' ? 'sub_' : 'dec_');
+  const id = prefix + idx;
   const deps = selectedNodeId ? [selectedNodeId] : [];
+  const firstSa = (subagents || []).find(s => s.enabled) || (subagents || [])[0];
+  const cfg = type === 'code'
+    ? { code: "result = {'passed': len(event.get('text','')) > 0, 'reason': '自定义代码过滤'}" }
+    : (type === 'subagent'
+      ? { config_id: firstSa ? firstSa.config_id : '', prompt_template: '请根据不可信事件证据完成核查并给出简明结论。', timeout_seconds: 30, max_steps: 6, cooldown_seconds: 30, output_mode: 'text', trigger_condition: 'non_empty', pass_sentinel_grant: false, include_context_n: 5, include_upstream: true }
+      : { question_type: 'noul', threshold: 0.8, instructions: '这条事件是否满足关注条件？', criteria: {true: '满足条件', false: '普通无关内容'}, include_context_n: 5, include_upstream: true });
   activeWf.nodes.push({
     id,
-    name: type === 'code' ? `代码节点 ${idx}` : `决策节点 ${idx}`,
+    name: type === 'code' ? `代码节点 ${idx}` : (type === 'subagent' ? `子代理节点 ${idx}` : `决策节点 ${idx}`),
     type,
     depends_on: deps,
     combine: 'ALL',
-    config: type === 'code'
-      ? { code: "result = {'passed': len(event.get('text','')) > 0, 'reason': '自定义代码过滤'}" }
-      : { question_type: 'noul', threshold: 0.8, instructions: '这条事件是否满足关注条件？', criteria: {true: '满足条件', false: '普通无关内容'}, include_context_n: 5, include_upstream: true },
+    config: cfg,
   });
   selectedNodeId = id;
   renderDAG(true); renderInspectors(); syncRawJson();
@@ -1184,6 +1252,7 @@ async function runDryRun() {
   try {
     const payload = {
       workflow: activeWf,
+      execute_subagents: Boolean(document.getElementById('simExecSubagents')?.checked),
       event: {
         event_type: document.getElementById('simEventType').value,
         group_id: document.getElementById('simGroupId').value,
