@@ -1,5 +1,5 @@
 name: astrbot_plugin_tracker_workbench
-display_name: "事件追踪 DAG 工作流工作台"
+display_name: "读空气工作台"
 desc: |
   主 AI 可编程的事件追踪 DAG 工作流引擎与本地 Web 可视化工作台。
   支持任意组合“代码追踪器 (Python 沙箱)”与“决策模型追踪器 (context.decision)”构建任意层级的依赖树 / DAG：
@@ -23,5 +23,5 @@ astrbot_version: ">=4.29.4"
 views:
   - name: dashboard
     target: plugin_page
-    title: "事件追踪 DAG 工作台"
+    title: "读空气工作台"
     description: "可视化 DAG 工作流编排、异常值坐标系与实时 Trace 面板"

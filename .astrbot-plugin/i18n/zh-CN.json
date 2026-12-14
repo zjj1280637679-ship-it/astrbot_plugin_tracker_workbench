@@ -1,10 +1,10 @@
 {
   "metadata": {
-    "display_name": "事件追踪 DAG 工作台"
+    "display_name": "读空气工作台"
   },
   "views": {
     "dashboard": {
-      "title": "事件追踪 DAG 工作台"
+      "title": "读空气工作台"
     }
   }
 }
