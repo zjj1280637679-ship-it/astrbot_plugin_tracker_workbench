@@ -835,7 +835,7 @@ class TestTrackerWorkbench(unittest.TestCase):
                 await plugin.on_any_event(ev_at2)
                 self.assertFalse(ev_at2.is_at_or_wake_command)
 
-                # 3. 无 @ 群聊经 wf_ambient_decision_valve 奇异值坐标系激活（命中词表“羊魔”+“骂”，FakeDecisionService 返回 0.94 >= 动态理解门槛）
+                # 3. 无 @ 群聊经 wf_ambient_decision_valve 异常值坐标系激活（命中词表“羊魔”+“骂”，FakeDecisionService 返回 0.94 >= 动态理解门槛）
                 plugin.engine.workflows["wf_direct_activation"].enabled = True
                 ev_amb = _TakeoverEvent("羊魔刚被人骂了快来看看")
                 await plugin.on_any_event(ev_amb)
@@ -846,7 +846,7 @@ class TestTrackerWorkbench(unittest.TestCase):
                     "wf_ambient_decision_valve",
                 )
 
-                # 4. 惰性态下无关日常闲聊（未命中词表、低感知奇异值）在 X 轴程序门控直接拦截，0 次决策调用、绝对静默！
+                # 4. 惰性态下无关日常闲聊（未命中词表、低感知异常值）在 X 轴程序门控直接拦截，0 次决策调用、绝对静默！
                 calls_before_dormant = len(dec.calls)
                 ev_low = _TakeoverEvent("今天中午吃啥外卖", group_id="80002")
                 await plugin.on_any_event(ev_low)
@@ -916,7 +916,7 @@ class TestTrackerWorkbench(unittest.TestCase):
             self.assertFalse(info_later["perceptual_passed"])
             self.assertGreater(info_later["comprehension_threshold"], 0.78)
 
-        print("  [PASS] 11. 感知奇异值 × 理解奇异值 × 活性/惰性双态动态门槛与时间衰减验证通过")
+        print("  [PASS] 11. 感知异常值 × 理解异常值 × 活性/惰性双态动态门槛与时间衰减验证通过")
 
     def test_12_token_budget_sliding_window_and_time_horizon(self) -> None:
         from astrbot_plugin_tracker_workbench.dag_engine import RollingEventWindow

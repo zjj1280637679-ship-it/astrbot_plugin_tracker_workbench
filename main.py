@@ -620,7 +620,7 @@ class TrackerWorkbenchPlugin(Star):
             "本条群消息未直接 @ 你，由事件追踪决策模型判定可能与你相关而唤醒：",
         ]
         for w in wake_infos:
-            sc = f" (理解奇异值={w['score']:.2f})" if isinstance(w.get("score"), (int, float)) else ""
+            sc = f" (理解异常值={w['score']:.2f})" if isinstance(w.get("score"), (int, float)) else ""
             ps = (
                 f" | 感知={w['perceptual_score']:.2f}, 态={w.get('state', '')}(A={float(w.get('activity') or 0):.2f})"
                 if isinstance(w.get("perceptual_score"), (int, float))
@@ -691,10 +691,10 @@ class TrackerWorkbenchPlugin(Star):
                     reply_text = "[发送了媒体/富文本消息]"
             if reply_text:
                 self.engine.window.record_bot_reply(sid, gid, self_id, reply_text)
-                # 机器人刚完成真实回复：立刻将该会话推入「活性态 (A=1.0)」，自动拉低奇异值门槛支持丝滑续聊
+                # 机器人刚完成真实回复：立刻将该会话推入「活性态 (A=1.0)」，自动拉低异常值门槛支持丝滑续聊
                 self.engine.singularity.mark_activated(sid, reason="bot_reply")
 
-            # 若统一奇异值坐标系激活阀门已启用，活性态本身已原生承接对话后低门槛续聊，
+            # 若统一异常值坐标系激活阀门已启用，活性态本身已原生承接对话后低门槛续聊，
             # 无需再重复挂载一套 auto_followup 工作流（彻底消除双倍决策 API 消耗）
             ambient_wf = self.engine.workflows.get("wf_ambient_decision_valve")
             singularity_valve_on = bool(

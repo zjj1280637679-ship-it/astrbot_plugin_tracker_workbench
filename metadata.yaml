@@ -24,4 +24,4 @@ views:
   - name: dashboard
     target: plugin_page
     title: "事件追踪 DAG 工作台"
-    description: "可视化 DAG 工作流编排、奇异值坐标系与实时 Trace 面板"
+    description: "可视化 DAG 工作流编排、异常值坐标系与实时 Trace 面板"

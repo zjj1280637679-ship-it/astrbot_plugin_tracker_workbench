@@ -1019,7 +1019,7 @@ def _evaluate_decision_answer(
                 "threshold": round(threshold, 4),
                 "dynamic_threshold": dyn_th is not None,
             },
-            f"理解奇异值={prob:.3f} {'>=' if passed else '<'} {threshold:.2f} [{tag}]",
+            f"理解异常值={prob:.3f} {'>=' if passed else '<'} {threshold:.2f} [{tag}]",
         )
 
     if qtype == "choice":
@@ -1397,9 +1397,9 @@ _SECOND_PERSON_CUES = ("你", "你们", "它", "这货", "这家伙")
 
 
 class SingularityController:
-    """【感知奇异值 × 理解奇异值 × 活性/惰性状态机】
-    - X 轴（感知奇异值 S_perc ∈ [0,1]）：纯程序毫秒级客观打分（词表/疑问/媒体/指代/热潮/显式信号）
-    - Y 轴（理解奇异值 S_comp ∈ [0,1]）：决策模型语义概率打分
+    """【感知异常值 × 理解异常值 × 活性/惰性状态机】
+    - X 轴（感知异常值 S_perc ∈ [0,1]）：纯程序毫秒级客观打分（词表/疑问/媒体/指代/热潮/显式信号）
+    - Y 轴（理解异常值 S_comp ∈ [0,1]）：决策模型语义概率打分
     - 活性 A ∈ [0,1]（惰性 Dormant ↔ 活性 Active）：由「距上次激活的时间距离」指数衰减 + 「词表命中激励」共同驱动
     - 惰性态门槛高（严防误打扰 & 0 决策额度浪费），活性态门槛低（丝滑多轮连贯交谈）
     """
@@ -1432,7 +1432,7 @@ class SingularityController:
                 if isinstance(raw, dict):
                     self.update_config(raw, save=False)
         except Exception as exc:
-            logger.warning(f"[tracker_workbench] 加载奇异值坐标系配置失败: {exc}")
+            logger.warning(f"[tracker_workbench] 加载异常值坐标系配置失败: {exc}")
 
     def _save_config(self) -> None:
         try:
@@ -1442,7 +1442,7 @@ class SingularityController:
                 encoding="utf-8",
             )
         except Exception as exc:
-            logger.warning(f"[tracker_workbench] 保存奇异值坐标系配置失败: {exc}")
+            logger.warning(f"[tracker_workbench] 保存异常值坐标系配置失败: {exc}")
 
     def update_config(self, patch: dict[str, Any], *, save: bool = True) -> dict[str, Any]:
         if "lexicon" in patch:
@@ -1827,9 +1827,9 @@ class TrackerWorkflowEngine:
             },
             {
                 "id": "wf_ambient_decision_valve",
-                "name": "奇异值坐标系激活阀门（感知奇异值 × 理解奇异值 × 活性/惰性态）",
+                "name": "异常值坐标系激活阀门（感知异常值 × 理解异常值 × 活性/惰性态）",
                 "description": (
-                    "X轴（程序计算感知奇异值）过滤无意义闲聊 -> Y轴（gemini-decision-1 理解奇异值）过动态活性门槛激活主对话。"
+                    "X轴（程序计算感知异常值）过滤无意义闲聊 -> Y轴（gemini-decision-1 理解异常值）过动态活性门槛激活主对话。"
                     "惰性态门槛高（严防打扰与零决策浪费），命中词表或刚回复进入活性态后门槛平滑降低（丝滑连贯交谈）。"
                 ),
                 "enabled": True,
@@ -1843,13 +1843,13 @@ class TrackerWorkflowEngine:
                 "cooldown_scope": "group",
                 "batch_every_n": 1,
                 "wake_main_ai": True,
-                "wake_prompt": "奇异值坐标系阀门判定本条消息过线激活；若结合上下文判断无需插话，请直接输出 [SILENCE]。",
+                "wake_prompt": "异常值坐标系阀门判定本条消息过线激活；若结合上下文判断无需插话，请直接输出 [SILENCE]。",
                 "trigger_nodes": ["dec_comprehension_singularity"],
                 "trigger_combine": "ANY",
                 "nodes": [
                     {
                         "id": "code_perceptual_singularity",
-                        "name": "X轴·感知奇异值 & 活性态门控（程序）",
+                        "name": "X轴·感知异常值 & 活性态门控（程序）",
                         "type": "code",
                         "depends_on": [],
                         "combine": "ALL",
@@ -1872,7 +1872,7 @@ class TrackerWorkflowEngine:
                     },
                     {
                         "id": "dec_comprehension_singularity",
-                        "name": "Y轴·理解奇异值（决策模型 × 动态活性门槛）",
+                        "name": "Y轴·理解异常值（决策模型 × 动态活性门槛）",
                         "type": "decision",
                         "depends_on": ["code_perceptual_singularity"],
                         "combine": "ALL",
@@ -1888,7 +1888,7 @@ class TrackerWorkflowEngine:
                             "include_context_n": 10,
                             "include_upstream": True,
                             "instructions": (
-                                "你在担任群聊 AI 助手「羊魔」的 Y 轴理解奇异值评估器。请结合最近群聊上下文与机器人刚发过的消息，评估当前最新消息有多大必要唤醒机器人参与回应："
+                                "你在担任群聊 AI 助手「羊魔」的 Y 轴理解异常值评估器。请结合最近群聊上下文与机器人刚发过的消息，评估当前最新消息有多大必要唤醒机器人参与回应："
                                 "返回高概率（0.80~1.00）：明确呼唤/提及机器人、直接延续刚和机器人聊的话题、向机器人求助、或在背后议论/造谣/挑衅/辱骂机器人；"
                                 "返回中高概率（0.50~0.79）：活性对话中的自然追问/承接、或群里抛出了极佳接梗/科普机会；"
                                 "返回低概率（0.00~0.35）：纯群友互相闲聊、自言自语、已结束话题或无关日常水消息。"
@@ -2666,7 +2666,7 @@ class TrackerWorkflowEngine:
         now = time.time()
         self.prune_expired_workflows(now)
         sid = derive_session_id(packet)
-        # 计算本事件在「感知奇异值 × 活性/惰性态」坐标系中的 X 轴坐标与动态双门槛
+        # 计算本事件在「感知异常值 × 活性/惰性态」坐标系中的 X 轴坐标与动态双门槛
         if packet.get("post_type") == "message" and "singularity" not in packet:
             self.singularity.evaluate_perception(packet, self.window, commit=True)
 
@@ -2770,7 +2770,7 @@ class TrackerWorkflowEngine:
                 if item is not None:
                     triggered_all.append(item)
 
-        # 记录本次群/私聊事件在「感知奇异值 × 理解奇异值」坐标系中的真实落点（供 :8120 可视化）
+        # 记录本次群/私聊事件在「感知异常值 × 理解异常值」坐标系中的真实落点（供 :8120 可视化）
         if packet.get("post_type") == "message" and "singularity" in packet:
             comp_score: float | None = None
             comp_wf_id = ""
